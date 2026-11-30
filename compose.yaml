@@ -173,12 +173,15 @@ services:
     environment:
       <<: *core-api-env
       PORT: "3000"
+      EVALS_RESULTS_DIR: /evals-results
     ports:
       - "3000:3000"
     volumes:
       - ./apps/core-api:/app
       - core-api-node-modules:/app/node_modules
       - /app/dist
+      # Latest eval results (written by the eval scripts), shown in "behind the scenes".
+      - ./evals/results:/evals-results:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s

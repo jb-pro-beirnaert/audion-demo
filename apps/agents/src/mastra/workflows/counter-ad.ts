@@ -26,7 +26,7 @@ const produce = createStep({
   execute: async ({ inputData: input }) => {
     const trace = (step: string) => ({
       metadata: { counterAdId: input.counterAdId, attempt: input.attempt, step },
-      tags: ['counter-ad', step],
+      tags: ['counter-ad', step, ...(input.sessionId ? [`session:${input.sessionId}`] : [])],
     });
     try {
       await emit(input, 'context', 'done', { rules: input.rules, requiredLegal: input.requiredLegal, history: input.history });

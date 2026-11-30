@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Agent } from '@mastra/core/agent';
 import { adDetector, DETECTOR_MODEL } from '../agents/ad-detector';
 import { detectorPrompt, parseTime, type PromptLine } from './prompt';
 
@@ -33,7 +34,7 @@ export const detectionResultSchema = z.object({
       cues: z.array(z.string()),
     }),
   ),
-  usage: z.object({ model: z.string(), inputTokens: z.number(), outputTokens: z.number() }),
+  usage: z.object({ model: z.string(), inputTokens: z.number(), outputTokens: z.number(), latencyMs: z.number().optional() }),
   traceId: z.string().optional(),
 });
 export type DetectionResult = z.infer<typeof detectionResultSchema>;
@@ -48,8 +49,11 @@ const SETTLE_MARGIN_MS = 20_000;
 export async function detectAds(
   w: DetectionWindow,
   trace?: { metadata?: Record<string, unknown>; tags?: string[] },
+  /** Experiments (V6) swap the agent (prompt variant) and its model id. */
+  variant: { agent: Agent; model: string } = { agent: adDetector, model: DETECTOR_MODEL.toString() },
 ): Promise<DetectionResult> {
-  const res = await adDetector.generate(detectorPrompt(w), {
+  const started = Date.now();
+  const res = await variant.agent.generate(detectorPrompt(w), {
     structuredOutput: { schema: detectorOutputSchema },
     tracingOptions: { metadata: trace?.metadata, tags: trace?.tags },
   });
@@ -80,9 +84,10 @@ export async function detectAds(
     settledMs,
     ads,
     usage: {
-      model: DETECTOR_MODEL,
+      model: variant.model,
       inputTokens: res.usage?.inputTokens ?? 0,
       outputTokens: res.usage?.outputTokens ?? 0,
+      latencyMs: Date.now() - started,
     },
     traceId: res.traceId,
   };

@@ -21,6 +21,7 @@ export class CostsService {
     provider: string,
     model: string,
     audioSeconds: number,
+    latencyMs?: number,
   ) {
     await this.prisma.costEvent.create({
       data: {
@@ -31,12 +32,13 @@ export class CostsService {
         unit: 'audio_seconds',
         units: audioSeconds,
         estimatedCostUsd: audioSeconds * (AUDIO_USD_PER_SECOND[provider] ?? 0),
+        latencyMs: latencyMs === undefined ? null : Math.round(latencyMs),
       },
     });
   }
 
-  recordDetection(sessionId: string, model: string, inputTokens: number, outputTokens: number) {
-    return this.recordTokens('detection', sessionId, model, inputTokens, outputTokens);
+  recordDetection(sessionId: string, model: string, inputTokens: number, outputTokens: number, latencyMs?: number) {
+    return this.recordTokens('detection', sessionId, model, inputTokens, outputTokens, latencyMs);
   }
 
   /** LLM usage of any agent: service = detection | analysis | counter_ad | chat. */
@@ -46,6 +48,7 @@ export class CostsService {
     model: string,
     inputTokens: number,
     outputTokens: number,
+    latencyMs?: number,
   ) {
     // "openai/gpt-6-luna" → provider "openai", model "gpt-6-luna"
     const [provider, name] = model.includes('/')
@@ -62,6 +65,7 @@ export class CostsService {
           unit: 'input_tokens',
           units: inputTokens,
           estimatedCostUsd: (inputTokens * pin) / 1e6,
+          latencyMs: latencyMs === undefined ? null : Math.round(latencyMs),
         },
         {
           sessionId,

@@ -25,7 +25,8 @@ const detect = createStep({
     try {
       const result = await detectAds(inputData, {
         metadata: { sessionId: pass.sessionId, station: pass.station, passId: pass.passId },
-        tags: ['ad-detection', pass.station],
+        // session:<id> lets a reset delete the session's traces in Langfuse.
+        tags: ['ad-detection', pass.station, `session:${pass.sessionId}`],
       });
       return { ...pass, result };
     } catch (err) {

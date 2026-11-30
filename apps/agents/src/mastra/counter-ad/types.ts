@@ -3,6 +3,8 @@ import { z } from 'zod';
 /** Input of the counter-ad workflow, assembled by core-api (step 1, "context": no AI). */
 export const counterAdInputSchema = z.object({
   counterAdId: z.string(),
+  /** Session of the competitor ad (Langfuse tag, for the reset). */
+  sessionId: z.string().optional(),
   attempt: z.number().int(),
   /** The competitor's ad heard on air (analysis in French, as heard). */
   ad: z.object({
@@ -75,6 +77,7 @@ export const usageSchema = z.object({
   inputTokens: z.number(),
   outputTokens: z.number(),
   characters: z.number().optional(),
+  latencyMs: z.number().optional(),
 });
 export type Usage = z.infer<typeof usageSchema>;
 

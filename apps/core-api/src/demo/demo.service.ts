@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { EventsService } from '../events/events.service.js';
+import { LangfuseService } from '../langfuse/langfuse.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DETECTION_TICK_QUEUE, TRANSCRIPTION_QUEUE } from '../queue/queues.js';
@@ -21,6 +22,11 @@ export const SPEEDS = [1, 2, 5, 10, 50, 100];
 const POLL_MS = 2_000;
 
 export type StartRecordings = { collection: string; stations: string[]; speed: number };
+
+/** Live radio stops on its own after this long (cost guardrail, specs/00-overview.md § 8). */
+export const LIVE_MAX_MS = Number(process.env.LIVE_MAX_MINUTES ?? 60) * 60_000;
+/** Extra time after the planned end before the watchdog stops a live session itself. */
+const LIVE_GRACE_MS = 5 * 60_000;
 
 /**
  * Demo control (specs/v2): one active session at a time, relayed to Ingest.
@@ -37,6 +43,7 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly recordings: RecordingsService,
     private readonly storage: StorageService,
     private readonly events: EventsService,
+    private readonly langfuse: LangfuseService,
     @InjectQueue(TRANSCRIPTION_QUEUE) private readonly transcription: Queue,
     @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue,
   ) {}
@@ -75,17 +82,39 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.start('recordings', req.collection, req.speed, sources);
   }
 
+  /** Live mode (V6): 1 to 4 station streams, stopped automatically after LIVE_MAX_MS. */
+  async startLive(stations: string[], maxMinutes?: number) {
+    // A shorter live session can be asked for (tests, short demos); never longer than LIVE_MAX_MS.
+    const maxMs = maxMinutes && maxMinutes > 0 ? Math.min(LIVE_MAX_MS, Math.round(maxMinutes * 60_000)) : LIVE_MAX_MS;
+    const names = [...new Set(stations ?? [])];
+    if (names.length < 1 || names.length > 4) throw new BadRequestException('Pick 1 to 4 stations');
+    await this.recordings.sync(); // seeds the known stations
+    const known = await this.prisma.station.findMany({ where: { name: { in: names }, streamUrl: { not: null } } });
+    const missing = names.filter((n) => !known.some((k) => k.name === n));
+    if (missing.length) throw new BadRequestException(`No stream URL for ${missing.join(', ')}`);
+    const now = new Date();
+    return this.start(
+      'live',
+      `Direct ${now.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`,
+      1,
+      known.map((k) => ({ station: k.name, bucket: '', keys: [], streamUrl: k.streamUrl!, airedAtBase: now })),
+      undefined,
+      maxMs,
+    );
+  }
+
   /** Upload mode: the file is already in Garage; one station, read as fast as possible. */
   async startUpload(sessionId: string, name: string, station: string, key: string) {
     return this.start('upload', name, 1, [{ station, bucket: Buckets.uploads, keys: [key], airedAtBase: null }], sessionId);
   }
 
   private async start(
-    mode: 'recordings' | 'upload',
+    mode: 'recordings' | 'upload' | 'live',
     sourceName: string,
     speed: number,
     sources: (IngestSource & { airedAtBase: Date | null })[],
     id?: string,
+    maxMs = LIVE_MAX_MS,
   ) {
     await this.stopActive('Stopped: a new session was started');
     const session = await this.prisma.demoSession.create({
@@ -96,6 +125,7 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
         speed,
         status: 'processing',
         startedAt: new Date(),
+        plannedEndAt: mode === 'live' ? new Date(Date.now() + maxMs) : null,
         stations: {
           create: sources.map((s) => ({
             station: s.station,
@@ -112,7 +142,8 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
         sessionId: session.id,
         mode,
         speed,
-        sources: sources.map(({ station, bucket, keys }) => ({ station, bucket, keys })),
+        sources: sources.map(({ station, bucket, keys, streamUrl }) => ({ station, bucket, keys, streamUrl })),
+        ...(mode === 'live' ? { maxDurationMs: maxMs } : {}),
       });
       await this.saveClock(session.id, state);
     } catch (err) {
@@ -167,23 +198,48 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Reset (specs/00-overview.md § 8): stop Ingest, drain the queues, delete the session's
-   * data in the database and in Garage. Kept: recordings, transcription cache.
+   * Reset (specs/00-overview.md § 8, specs/v6): stop Ingest, drain the queues, delete the
+   * sessions' data in the database, their files in Garage (chunks, uploads, counter-ad spots)
+   * and their Langfuse traces. Kept: recordings, transcription cache, brands (fictional ones
+   * included) and the audit log. `all` resets every session.
    */
-  async reset(sessionId?: string) {
-    const session = sessionId
-      ? await this.prisma.demoSession.findUnique({ where: { id: sessionId } })
-      : await this.active();
+  async reset(opts: { sessionId?: string; all?: boolean } = {}) {
+    const started = Date.now();
+    const sessions = opts.all
+      ? await this.prisma.demoSession.findMany({ select: { id: true, createdAt: true } })
+      : await (async () => {
+          const s = opts.sessionId
+            ? await this.prisma.demoSession.findUnique({ where: { id: opts.sessionId }, select: { id: true, createdAt: true } })
+            : await this.active();
+          return s ? [{ id: s.id, createdAt: s.createdAt }] : [];
+        })();
     await this.ingest.reset().catch((err: Error) => this.logger.warn(`Ingest reset: ${err.message}`));
     await Promise.all([this.transcription.drain(true), this.ticks.drain(true)]);
-    if (!session) return { reset: null };
-    const deleted =
-      (await this.storage.deletePrefix(Buckets.chunks, `${session.id}/`)) +
-      (await this.storage.deletePrefix(Buckets.uploads, `${session.id}/`));
-    await this.prisma.demoSession.delete({ where: { id: session.id } });
-    this.events.emit('demo.state', session.id, { reset: true });
-    this.logger.log(`Session ${session.id} reset (${deleted} Garage objects deleted)`);
-    return { reset: session.id };
+    if (sessions.length === 0) return { reset: [], garageObjects: 0, langfuseTraces: 0 };
+
+    const ids = sessions.map((s) => s.id);
+    const counterAds = await this.prisma.counterAd.findMany({ where: { ad: { sessionId: { in: ids } } }, select: { id: true } });
+    let garageObjects = 0;
+    for (const id of ids) {
+      garageObjects += await this.storage.deletePrefix(Buckets.chunks, `${id}/`);
+      garageObjects += await this.storage.deletePrefix(Buckets.uploads, `${id}/`);
+    }
+    for (const ca of counterAds) garageObjects += await this.storage.deletePrefix(Buckets.spots, `counter-ads/${ca.id}/`);
+    const langfuseTraces = await this.langfuse
+      .deleteSessionTraces(sessions.map((x) => ({ id: x.id, from: x.createdAt })))
+      .catch((err: Error) => (this.logger.warn(`Langfuse traces not deleted: ${err.message}`), 0));
+    // Cascades: chunks, words, detector state, ads, counter-ads, cost events.
+    await this.prisma.demoSession.deleteMany({ where: { id: { in: ids } } });
+    for (const id of ids) this.events.emit('demo.state', id, { reset: true });
+    this.logger.log(
+      `Reset ${ids.length} session(s) in ${Date.now() - started} ms: ${garageObjects} Garage objects, ${langfuseTraces} Langfuse traces`,
+    );
+    return { reset: ids, garageObjects, langfuseTraces, ms: Date.now() - started };
+  }
+
+  async stations() {
+    await this.recordings.sync();
+    return this.prisma.station.findMany({ orderBy: { name: 'asc' } });
   }
 
   /** Active session (or the latest one) with Ingest's live state. */
@@ -202,6 +258,15 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
   private async poll() {
     const session = await this.active();
     if (!session) return;
+    // Watchdog: a live session past its planned end (plus a grace period) is stopped here,
+    // in case Ingest did not stop it itself.
+    if (session.plannedEndAt && Date.now() > session.plannedEndAt.getTime() + LIVE_GRACE_MS) {
+      this.logger.warn(`Live session ${session.id} past its planned end: stopping it`);
+      await this.ingest.reset().catch(() => undefined);
+      await this.prisma.demoSession.update({ where: { id: session.id }, data: { status: 'done', error: 'Stopped by the watchdog after the planned end' } });
+      this.events.emit('demo.state', session.id, { session: { ...session, status: 'done' } });
+      return;
+    }
     const ingest = await this.ingest.status();
     if (ingest.sessionId !== session.id) return;
     await this.saveClock(session.id, ingest);

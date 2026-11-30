@@ -30,7 +30,7 @@ export type AnalysisInput = z.infer<typeof analysisInputSchema>;
 
 export const analysisResultSchema = z.object({
   analysis: analysisSchema,
-  usage: z.object({ model: z.string(), inputTokens: z.number(), outputTokens: z.number() }),
+  usage: z.object({ model: z.string(), inputTokens: z.number(), outputTokens: z.number(), latencyMs: z.number().optional() }),
   traceId: z.string().optional(),
 });
 
@@ -38,6 +38,7 @@ export async function analyzeAd(
   input: AnalysisInput,
   trace?: { metadata?: Record<string, unknown>; tags?: string[] },
 ) {
+  const started = Date.now();
   const res = await adAnalyst.generate(analystPrompt(input), {
     structuredOutput: { schema: analysisSchema },
     tracingOptions: { metadata: trace?.metadata, tags: trace?.tags },
@@ -51,6 +52,7 @@ export async function analyzeAd(
       model: ANALYST_MODEL.id,
       inputTokens: res.usage?.inputTokens ?? 0,
       outputTokens: res.usage?.outputTokens ?? 0,
+      latencyMs: Date.now() - started,
     },
     traceId: res.traceId,
   };

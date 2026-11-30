@@ -22,11 +22,12 @@ const GOALS: Record<CounterAdInput['goal'], string> = {
   same_audience: 'reach the same audience as the competitor',
 };
 
-const usageOf = (service: string, res: { usage?: { inputTokens?: number; outputTokens?: number } }): Usage => ({
+const usageOf = (service: string, res: { usage?: { inputTokens?: number; outputTokens?: number } }, started: number): Usage => ({
   service,
   model: COUNTER_AD_MODEL.id,
   inputTokens: res.usage?.inputTokens ?? 0,
   outputTokens: res.usage?.outputTokens ?? 0,
+  latencyMs: Date.now() - started,
 });
 
 function brief(input: CounterAdInput) {
@@ -47,12 +48,13 @@ type Trace = { metadata?: Record<string, unknown>; tags?: string[] };
 
 export async function runStrategy(input: CounterAdInput, trace?: Trace) {
   const tried = input.triedAngles.length ? `Angles already tried (do not reuse): ${input.triedAngles.map((a) => `"${a}"`).join(', ')}.` : 'No angle tried yet.';
+  const started = Date.now();
   const res = await strategist.generate(`${brief(input)}\n${tried}`, {
     structuredOutput: { schema: strategySchema },
     tracingOptions: trace,
   });
   if (!res.object) throw new Error('The strategist returned no structured output');
-  return { strategy: res.object as Strategy, usage: usageOf('counter_ad', res), traceId: res.traceId };
+  return { strategy: res.object as Strategy, usage: usageOf('counter_ad', res, started), traceId: res.traceId };
 }
 
 export async function writeScript(input: CounterAdInput, angle: Strategy['angles'][number], notes: string[], previous: string | null, trace?: Trace) {
@@ -65,12 +67,13 @@ export async function writeScript(input: CounterAdInput, angle: Strategy['angles
     previous ? `Previous script:\n${previous}` : '',
     notes.length ? `Rewrite notes:\n- ${notes.join('\n- ')}` : '',
   ].filter(Boolean).join('\n');
+  const started = Date.now();
   const res = await copywriter.generate(prompt, { structuredOutput: { schema: scriptSchema }, tracingOptions: trace });
   if (!res.object) throw new Error('The copywriter returned no structured output');
   const script = res.object as Script;
   let ssml = script.ssml.trim();
   if (!ssml.startsWith('<speak')) ssml = `<speak>${ssml}</speak>`;
-  return { script: { ...script, ssml }, usage: usageOf('counter_ad', res), traceId: res.traceId };
+  return { script: { ...script, ssml }, usage: usageOf('counter_ad', res, started), traceId: res.traceId };
 }
 
 /** Minimum LLM scores for a script to pass (each criterion, and on average). */
@@ -85,6 +88,7 @@ export async function judgeScript(input: CounterAdInput, angle: Strategy['angles
     competitor: input.ad.brand,
     requiredLegal: input.requiredLegal,
   });
+  const started = Date.now();
   const res = await critic.generate(
     [
       `Client brand: ${input.brand.name}. Competitor: ${input.ad.brand}. Goal: ${GOALS[input.goal]}.`,
@@ -109,7 +113,7 @@ export async function judgeScript(input: CounterAdInput, angle: Strategy['angles
     average,
     pass: checks.ok && llmOk,
     notes,
-    usage: usageOf('counter_ad', res),
+    usage: usageOf('counter_ad', res, started),
     traceId: res.traceId,
   };
 }

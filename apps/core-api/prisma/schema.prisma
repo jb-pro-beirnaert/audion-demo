@@ -1,4 +1,4 @@
-// Audion demo — core database (V1–V4 tables; see specs/00-overview.md § 6).
+// Audion demo — core database (V1–V6 tables; see specs/00-overview.md § 6).
 // Only core-api writes to this database.
 
 generator client {
@@ -346,6 +346,8 @@ model CostEvent {
   unit             String
   units            Float
   estimatedCostUsd Float
+  /// Duration of the external call (one value per call, on its first row).
+  latencyMs        Int?
   createdAt        DateTime     @default(now())
   session          DemoSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 

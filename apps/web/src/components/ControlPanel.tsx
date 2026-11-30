@@ -16,7 +16,9 @@ export function ControlPanel(props: {
 }) {
   const { t } = useI18n()
   const { demo, onStarted, onChanged } = props
-  const [mode, setMode] = useState<'recordings' | 'upload'>('recordings')
+  const [mode, setMode] = useState<'recordings' | 'upload' | 'live'>('recordings')
+  const [liveStations, setLiveStations] = useState<{ name: string; label: string; streamUrl: string | null }[]>([])
+  const [livePicked, setLivePicked] = useState<string[]>([])
   const [collections, setCollections] = useState<Collection[] | null>(null)
   const [collection, setCollection] = useState('')
   const [stations, setStations] = useState<string[]>([])
@@ -39,6 +41,15 @@ export function ControlPanel(props: {
       (e: Error) => setError(e.message),
     )
   }, [])
+
+  useEffect(() => {
+    if (mode !== 'live' || liveStations.length) return
+    api.stations().then((st) => {
+      const withStream = st.filter((x) => x.streamUrl)
+      setLiveStations(withStream)
+      setLivePicked(withStream.filter((x) => x.name !== 'rmc').slice(0, MAX_STATIONS).map((x) => x.name))
+    }, (e: Error) => setError(e.message))
+  }, [mode, liveStations.length])
 
   const current = collections?.find((c) => c.collection === collection)
   const active = demo?.session && ['processing', 'paused', 'pending'].includes(demo.session.status) ? demo.session : null
@@ -83,7 +94,7 @@ export function ControlPanel(props: {
                 {t.resume}
               </button>
             ) : (
-              <button disabled={busy || active.mode === 'upload'} onClick={() => run(api.pause)}>
+              <button disabled={busy || active.mode !== 'recordings'} onClick={() => run(api.pause)}>
                 {t.pause}
               </button>
             )}
@@ -110,9 +121,44 @@ export function ControlPanel(props: {
         <button role="tab" aria-selected={mode === 'upload'} onClick={() => setMode('upload')}>
           {t.uploadTab}
         </button>
+        <button role="tab" aria-selected={mode === 'live'} onClick={() => setMode('live')}>
+          {t.liveTab}
+        </button>
       </div>
 
-      {mode === 'recordings' ? (
+      {mode === 'live' ? (
+        <div className="stack">
+          <p className="muted">{t.liveHint}</p>
+          <div className="checks">
+            {liveStations.map((st) => (
+              <label key={st.name} className="check">
+                <input
+                  type="checkbox"
+                  checked={livePicked.includes(st.name)}
+                  onChange={() =>
+                    setLivePicked((p) =>
+                      p.includes(st.name) ? p.filter((x) => x !== st.name) : p.length < MAX_STATIONS ? [...p, st.name] : p,
+                    )
+                  }
+                />
+                {st.label}
+              </label>
+            ))}
+          </div>
+          <button
+            className="primary"
+            disabled={livePicked.length === 0 || busy}
+            onClick={() =>
+              run(async () => {
+                const d = await api.startLive(livePicked)
+                if (d.session) onStarted(d.session.id)
+              })
+            }
+          >
+            {t.startLive}
+          </button>
+        </div>
+      ) : mode === 'recordings' ? (
         <div className="stack">
           {collections && collections.length === 0 && <p className="muted">{t.noRecordings}</p>}
           <label className="field">

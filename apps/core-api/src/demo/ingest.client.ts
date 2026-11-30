@@ -18,7 +18,7 @@ export type IngestState = {
   }[];
 };
 
-export type IngestSource = { station: string; bucket: string; keys: string[] };
+export type IngestSource = { station: string; bucket: string; keys: string[]; streamUrl?: string };
 
 /** HTTP client of Ingest's control API (Docker network only). */
 @Injectable()
@@ -41,7 +41,7 @@ export class IngestClient {
     return json;
   }
 
-  start(body: { sessionId: string; mode: string; speed: number; sources: IngestSource[] }) {
+  start(body: { sessionId: string; mode: string; speed: number; sources: IngestSource[]; maxDurationMs?: number }) {
     return this.call('POST', '/control/start', body);
   }
   pause() {

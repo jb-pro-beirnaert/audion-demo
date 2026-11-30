@@ -285,6 +285,7 @@ export class DetectionService {
       result.usage.model,
       result.usage.inputTokens,
       result.usage.outputTokens,
+      result.usage.latencyMs,
     );
   }
 

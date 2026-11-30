@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -12,7 +11,7 @@ import (
 // Reader is the audio of one station, cut on demand. Implementations:
 //   - filesReader: files from Garage (recordings bucket, paced by the simulated clock;
 //     uploads bucket, as fast as possible);
-//   - live radio stream: prepared here, implemented in V6 (see newReader).
+//   - liveReader: a radio stream recorded with ffmpeg (V6), endless (DurationMs = -1).
 type Reader interface {
 	// Prepare readies the source (downloads, probes durations).
 	Prepare(ctx context.Context) error
@@ -33,14 +32,20 @@ type SourceSpec struct {
 	StreamURL string `json:"streamUrl,omitempty"`
 }
 
-func newReader(mode string, spec SourceSpec, store *Storage, dir string) (Reader, error) {
+// Growing is a reader whose audio keeps arriving (live radio).
+type Growing interface {
+	AvailableMs() int64
+	Finished() bool
+}
+
+func newReader(mode string, spec SourceSpec, store *Storage, dir string, maxMs int64) (Reader, error) {
 	switch mode {
 	case "recordings":
 		return &filesReader{spec: spec, store: store, dir: dir, paced: true}, nil
 	case "upload":
 		return &filesReader{spec: spec, store: store, dir: dir, paced: false}, nil
 	case "live":
-		return nil, errors.New("live radio mode is implemented in V6")
+		return newLiveReader(spec, dir, maxMs)
 	default:
 		return nil, fmt.Errorf("unknown mode %q", mode)
 	}

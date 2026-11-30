@@ -265,3 +265,13 @@ fieldset.field legend { font-size: 0.85rem; color: var(--muted); margin-bottom: 
 .msg .tools li.error { color: var(--err); }
 .chat-input { display: flex; gap: 0.5rem; }
 .chat-input input { flex: 1; padding: 0.5rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); }
+
+/* --- V6: behind the scenes, live --- */
+.table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.table th, .table td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--border); }
+.table th { font-weight: 600; color: var(--muted); }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.evals { padding-left: 1.1rem; margin: 0.4rem 0; font-size: 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.evals a { color: var(--accent); }
+.bts h4 { margin: 0.8rem 0 0.3rem; font-size: 0.9rem; }
+button.link { border: 0; background: transparent; font-size: 0.8rem; text-decoration: underline; }

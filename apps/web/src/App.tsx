@@ -67,7 +67,17 @@ export default function App() {
         <aside className="stack">
           <ControlPanel demo={demo} onStarted={open} onChanged={refresh} />
           <section className="card">
-            <h2>{t.history}</h2>
+            <div className="card-title">
+              <h2>{t.history}</h2>
+              <button
+                className="link danger"
+                onClick={() => {
+                  if (window.confirm(t.resetAllConfirm)) void api.resetAll().then(() => { window.location.hash = ''; refresh() })
+                }}
+              >
+                {t.resetAll}
+              </button>
+            </div>
             <ul className="history">
               {history.map((s) => (
                 <li key={s.id}>

@@ -31,7 +31,13 @@ func serve(ctx context.Context) error {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]bool{"ok": true}) })
 	mux.HandleFunc("GET /status", c.status)
 	mux.HandleFunc("POST /control/start", c.start)
-	mux.HandleFunc("POST /control/pause", c.withRun(func(r *Run, _ *http.Request) error { r.clock.Pause(); return nil }))
+	mux.HandleFunc("POST /control/pause", c.withRun(func(r *Run, _ *http.Request) error {
+		if r.req.Mode != "recordings" {
+			return errors.New("only the recordings mode can be paused")
+		}
+		r.clock.Pause()
+		return nil
+	}))
 	mux.HandleFunc("POST /control/resume", c.withRun(func(r *Run, _ *http.Request) error { r.clock.Resume(); return nil }))
 	mux.HandleFunc("POST /control/speed", c.withRun(func(r *Run, req *http.Request) error {
 		var body struct {

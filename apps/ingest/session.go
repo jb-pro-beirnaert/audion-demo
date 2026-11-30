@@ -23,6 +23,8 @@ type StartRequest struct {
 	Mode      string       `json:"mode"` // recordings | upload | live (V6)
 	Speed     float64      `json:"speed"`
 	Sources   []SourceSpec `json:"sources"`
+	// MaxDurationMs stops a live session on its own (1 h by default).
+	MaxDurationMs int64 `json:"maxDurationMs,omitempty"`
 }
 
 type StationStatus struct {
@@ -73,7 +75,10 @@ func startRun(parent context.Context, cfg Config, store *Storage, req StartReque
 	r.clock.Pause()
 	readers := make([]Reader, len(req.Sources))
 	for i, src := range req.Sources {
-		rd, err := newReader(req.Mode, src, store, filepath.Join(cfg.WorkDir, req.SessionID, src.Station))
+		if req.Mode == "live" && req.MaxDurationMs <= 0 {
+			req.MaxDurationMs = 3_600_000
+		}
+		rd, err := newReader(req.Mode, src, store, filepath.Join(cfg.WorkDir, req.SessionID, src.Station), req.MaxDurationMs)
 		if err != nil {
 			cancel()
 			return nil, err
@@ -100,7 +105,7 @@ func (r *Run) run(ctx context.Context, readers []Reader) {
 			if err != nil {
 				st.Error = err.Error()
 				st.Finished = true
-			} else {
+			} else if rd.DurationMs() >= 0 {
 				st.DurationMs = rd.DurationMs()
 				st.Chunks = len(planChunks(st.DurationMs))
 			}
@@ -142,6 +147,10 @@ type prepared struct {
 // pipeline prepares chunks ahead (bounded), then emits them in order once the clock has
 // reached their end (recordings) or right away (upload).
 func (r *Run) pipeline(ctx context.Context, idx int, rd Reader) {
+	if g, ok := rd.(Growing); ok && rd.DurationMs() < 0 {
+		r.livePipeline(ctx, idx, rd, g)
+		return
+	}
 	station := r.req.Sources[idx].Station
 	chunks := planChunks(rd.DurationMs())
 	slots := make([]chan prepared, len(chunks))
@@ -195,6 +204,55 @@ func (r *Run) pipeline(ctx context.Context, idx int, rd Reader) {
 		r.stations[idx].Emitted = i + 1
 		r.stations[idx].Finished = i == len(chunks)-1
 		r.mu.Unlock()
+	}
+}
+
+// livePipeline emits chunks as soon as the recorded audio covers them (no simulated clock):
+// chunk i needs [i×28 s, i×28 s + 30 s); when the stream ends, the last chunk is cut short.
+func (r *Run) livePipeline(ctx context.Context, idx int, rd Reader, g Growing) {
+	station := r.req.Sources[idx].Station
+	for i := 0; ; i++ {
+		start := int64(i) * StrideMs
+		end := start + ChunkMs
+		for g.AvailableMs() < end && !g.Finished() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+		avail := g.AvailableMs()
+		r.mu.Lock()
+		r.stations[idx].DurationMs = avail
+		r.mu.Unlock()
+		if avail <= start {
+			// Stream over before this chunk: mark the session station finished. The previous
+			// chunk was not flagged last, so send an empty last marker.
+			if i > 0 {
+				_ = postJSON(ctx, r.cfg.CoreAPIURL+"/chunks", ChunkPing{
+					SessionID: r.req.SessionID, Station: station, Index: i, StartMs: start, EndMs: start,
+					Type: "failed", Last: true, Error: "end of stream",
+				})
+			}
+			r.mu.Lock()
+			r.stations[idx].Finished = true
+			r.mu.Unlock()
+			return
+		}
+		last := g.Finished() && avail <= end
+		c := Chunk{Index: i, StartMs: start, DurationMs: min(int64(ChunkMs), avail-start)}
+		ping := r.prepare(ctx, station, rd, c, last)
+		if err := postJSON(ctx, r.cfg.CoreAPIURL+"/chunks", ping); err != nil && ctx.Err() == nil {
+			slog.Error("chunk ping failed", "station", station, "index", i, "err", err)
+		}
+		r.mu.Lock()
+		r.stations[idx].Emitted = i + 1
+		r.stations[idx].Chunks = i + 1
+		r.stations[idx].Finished = last
+		r.mu.Unlock()
+		if last || ctx.Err() != nil {
+			return
+		}
 	}
 }
 

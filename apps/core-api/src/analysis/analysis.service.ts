@@ -25,7 +25,7 @@ export type AnalysisCallback = {
   sessionId: string;
   result?: {
     analysis: Analysis;
-    usage: { model: string; inputTokens: number; outputTokens: number };
+    usage: { model: string; inputTokens: number; outputTokens: number; latencyMs?: number };
     traceId?: string;
   };
   error?: string;
@@ -158,6 +158,7 @@ export class AnalysisService {
       cb.result.usage.model,
       cb.result.usage.inputTokens,
       cb.result.usage.outputTokens,
+      cb.result.usage.latencyMs,
     );
     this.events.emit('ad.analyzed', ad.sessionId, updated);
     if (isNew) {

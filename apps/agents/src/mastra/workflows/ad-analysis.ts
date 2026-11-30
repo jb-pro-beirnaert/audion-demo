@@ -22,7 +22,7 @@ const analyze = createStep({
     try {
       const result = await analyzeAd(inputData, {
         metadata: { adId, sessionId, station },
-        tags: ['ad-analysis', station],
+        tags: ['ad-analysis', station, `session:${sessionId}`],
       });
       return { adId, sessionId, result };
     } catch (err) {

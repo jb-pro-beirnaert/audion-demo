@@ -4,6 +4,7 @@ import { DETECTION_TICK_QUEUE, TRANSCRIPTION_QUEUE } from '../queue/queues.js';
 import { RecordingsModule } from '../recordings/recordings.module.js';
 import { DemoController } from './demo.controller.js';
 import { DemoService } from './demo.service.js';
+import { LangfuseService } from '../langfuse/langfuse.service.js';
 import { IngestClient } from './ingest.client.js';
 
 @Module({
@@ -12,7 +13,7 @@ import { IngestClient } from './ingest.client.js';
     BullModule.registerQueue({ name: TRANSCRIPTION_QUEUE }, { name: DETECTION_TICK_QUEUE }),
   ],
   controllers: [DemoController],
-  providers: [DemoService, IngestClient],
+  providers: [DemoService, IngestClient, LangfuseService],
   exports: [DemoService],
 })
 export class DemoModule {}

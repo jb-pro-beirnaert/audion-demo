@@ -20,6 +20,7 @@ export type Session = {
   clock: ClockState | null
   error: string | null
   createdAt: string
+  plannedEndAt?: string | null
   stations: SessionStation[]
   detectorState?: { station: string; settledMs: number; continuousMs: number; finished: boolean }[]
   estimatedCostUsd?: number
@@ -126,6 +127,24 @@ export type CounterAd = {
   error: string | null
 }
 
+export type EvalResult = { name: string; at: string; model?: string; scores?: Record<string, number>; runs?: Record<string, unknown>[]; traceId?: string | null }
+
+export type BehindTheScenes = {
+  scope: string
+  evals: Record<string, EvalResult>
+  audio: { hours: number; chunks: number; speechChunks: number }
+  costs: {
+    totalUsd: number
+    perAudioHourUsd: number | null
+    byService: { service: string; provider: string; model: string; usd: number; calls: number; avgLatencyMs: number | null; units: number; unit: string; perAudioHourUsd: number | null }[]
+  }
+  transcriptionCache: { transcribed: number; fromCache: number }
+  traces: {
+    ads: { id: string; brand: string | null; station: string; airedAt: string | null; detector: string | null; analyst: string | null }[]
+    counterAds: { id: string; brand: string; status: string; trace: string | null }[]
+  }
+}
+
 export type Replay = { station: string; startMs: number; endMs: number; chunks: { index: number; startMs: number; endMs: number; last: boolean; url: string }[] }
 
 export type ChunkInfo = {
@@ -174,6 +193,11 @@ export const api = {
   demoState: () => fetch('/api/demo/state').then((r) => json<DemoState>(r)),
   start: (collection: string, stations: string[], speed: number) =>
     post<DemoState>('/demo/start', { collection, stations, speed }),
+  startLive: (stations: string[]) => post<DemoState>('/demo/start', { mode: 'live', stations }),
+  stations: () => fetch('/api/demo/stations').then((r) => json<{ name: string; label: string; streamUrl: string | null }[]>(r)),
+  resetAll: () => post<{ reset: string[]; ms: number }>('/demo/reset', { all: true }),
+  behindTheScenes: (sessionId?: string) =>
+    fetch(`/api/behind-the-scenes${sessionId ? `?sessionId=${sessionId}` : ''}`).then((r) => json<BehindTheScenes>(r)),
   pause: () => post<DemoState>('/demo/pause'),
   resume: () => post<DemoState>('/demo/resume'),
   speed: (speed: number) => post<DemoState>('/demo/speed', { speed }),

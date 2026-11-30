@@ -12,6 +12,7 @@ import { MAX_ATTEMPTS } from '../src/mastra/workflows/counter-ad';
 import { wordsToLines, type Word } from '../../core-api/src/processing/timeline';
 import { sectorRules } from '../../core-api/src/counter-ads/context';
 import { pool, sendToLangfuse } from './lib/langfuse';
+import { saveResult } from './lib/results';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const TRANSCRIPTS = join(ROOT, 'evals', 'cache', 'transcripts', 'voxtral');
@@ -81,5 +82,6 @@ const scores = {
 console.log(`\nCounter-ad ${process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL} — ${done.length} reference ads`);
 for (const [k, v] of Object.entries(scores)) console.log(`  ${k.padEnd(22)} ${k.endsWith('rate') ? `${(100 * v).toFixed(0)} %` : v.toFixed(2)}`);
 console.log(`  tokens                 ${tin} in + ${tout} out`);
-await sendToLangfuse('eval-counter-ad', { model: process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL, ads: done.length }, scores);
+const traceId = await sendToLangfuse('eval-counter-ad', { model: process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL, ads: done.length }, scores);
+saveResult('counter-ad', { model: process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL, ads: done.length, scores, traceId });
 await mastra.shutdown();

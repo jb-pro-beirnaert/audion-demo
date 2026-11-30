@@ -65,7 +65,9 @@ export class TranscriptionProcessor extends WorkerHost {
       const file = join(dir, `${audioHash}.mp3`);
       await writeFile(file, audio);
       try {
+        const started = Date.now();
         const result = await this.transcriber.transcribe(file);
+        const latencyMs = Date.now() - started;
         words = result.words;
         await this.prisma.transcriptionCache.upsert({
           where: { audioHash_provider: { audioHash, provider } },
@@ -78,7 +80,7 @@ export class TranscriptionProcessor extends WorkerHost {
           },
           update: {},
         });
-        await this.costs.recordTranscription(chunk.sessionId, provider, result.model, result.audioSeconds);
+        await this.costs.recordTranscription(chunk.sessionId, provider, result.model, result.audioSeconds, latencyMs);
       } finally {
         await rm(file, { force: true });
       }

@@ -25,7 +25,7 @@ export type CounterAdEvent = {
   step: 'context' | 'strategy' | 'copy' | 'critic' | 'voice' | 'approval' | 'error';
   status: string;
   data?: Record<string, unknown> & {
-    usage?: { service: string; model: string; inputTokens: number; outputTokens: number; characters?: number }[];
+    usage?: { service: string; model: string; inputTokens: number; outputTokens: number; characters?: number; latencyMs?: number }[];
   };
 };
 
@@ -111,6 +111,7 @@ export class CounterAdsService {
     const profile = (ca.brand.profile ?? {}) as { positioning?: string; products?: string[]; tone?: string };
     const input = {
       counterAdId: ca.id,
+      sessionId: ad.sessionId,
       attempt: ca.attempt,
       ad: {
         brand: ad.brand!.name,
@@ -224,7 +225,7 @@ export class CounterAdsService {
 
     for (const u of d.usage ?? []) {
       if (u.service === 'tts') await this.costs.recordTts(ca.ad.sessionId, u.model, u.characters ?? 0);
-      else await this.costs.recordTokens('counter_ad', ca.ad.sessionId, u.model, u.inputTokens, u.outputTokens);
+      else await this.costs.recordTokens('counter_ad', ca.ad.sessionId, u.model, u.inputTokens, u.outputTokens, u.latencyMs);
     }
     const { usage: _usage, ...rest } = d;
     this.events.emit('counter_ad.step', ca.ad.sessionId, { counterAdId: id, attempt: e.attempt, step: e.step, status: e.status, data: rest });

@@ -6,6 +6,7 @@ import { chatAgent } from '../src/mastra/agents/chat-agent';
 import { chatToolsets } from '../src/mastra/chat/mcp';
 import { mastra } from '../src/mastra/index';
 import { normalise, pool, sendToLangfuse } from './lib/langfuse';
+import { saveResult } from './lib/results';
 
 type Expect = { tool: string; args: Record<string, string> };
 const CASES: { question: string; expect: Expect[] }[] = [
@@ -54,5 +55,6 @@ const results = await pool(CASES, 3, async (c) => {
 
 const score = results.filter(Boolean).length / results.length;
 console.log(`\nChat ${process.env.CHAT_MODEL || process.env.DETECTOR_MODEL} — right tool and parameters: ${(100 * score).toFixed(0)} % (${results.filter(Boolean).length}/${results.length})`);
-await sendToLangfuse('eval-chat', { model: process.env.CHAT_MODEL || process.env.DETECTOR_MODEL, questions: results.length }, { right_tool_rate: score });
+const traceId = await sendToLangfuse('eval-chat', { model: process.env.CHAT_MODEL || process.env.DETECTOR_MODEL, questions: results.length }, { right_tool_rate: score });
+saveResult('chat', { model: process.env.CHAT_MODEL || process.env.DETECTOR_MODEL, questions: results.length, scores: { right_tool_rate: score }, traceId });
 await mastra.shutdown();

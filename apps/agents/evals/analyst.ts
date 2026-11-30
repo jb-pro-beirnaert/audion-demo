@@ -10,6 +10,7 @@ import { analyzeAd } from '../src/mastra/analysis/analyze';
 import { mastra } from '../src/mastra/index';
 import { wordsToLines, type Word } from '../../core-api/src/processing/timeline';
 import { normalise, pool, sendToLangfuse } from './lib/langfuse';
+import { saveResult } from './lib/results';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const DATASET = join(ROOT, 'evals', 'dataset');
@@ -59,5 +60,6 @@ const scores = { brand_accuracy: rate('brandOk'), sector_accuracy: rate('sectorO
 console.log(`\nAnalyst ${process.env.ANALYST_MODEL || process.env.DETECTOR_MODEL} — ${results.length} ads`);
 for (const [k, v] of Object.entries(scores)) console.log(`  ${k.padEnd(16)} ${(100 * v).toFixed(0)} %`);
 console.log(`  tokens           ${tin} in + ${tout} out`);
-await sendToLangfuse('eval-analyst', { model: process.env.ANALYST_MODEL || process.env.DETECTOR_MODEL, ads: results.length }, scores);
+const traceId = await sendToLangfuse('eval-analyst', { model: process.env.ANALYST_MODEL || process.env.DETECTOR_MODEL, ads: results.length }, scores);
+saveResult('analyst', { model: process.env.ANALYST_MODEL || process.env.DETECTOR_MODEL, ads: results.length, scores, traceId });
 await mastra.shutdown();

@@ -11,11 +11,20 @@ export class DemoController {
     return this.demo.state();
   }
 
-  /** Recordings mode: { collection, stations: [1 to 4], speed }. Upload mode goes through POST /uploads. */
+  /**
+   * Recordings mode: { collection, stations: [1 to 4], speed }; live mode: { mode: "live",
+   * stations: [1 to 4] }. Upload mode goes through POST /uploads.
+   */
   @Post('start')
   @HttpCode(200)
-  start(@Body() body: StartRecordings) {
-    return this.demo.startRecordings(body);
+  start(@Body() body: StartRecordings & { mode?: 'recordings' | 'live'; maxMinutes?: number }) {
+    return body?.mode === 'live' ? this.demo.startLive(body.stations, Number(body.maxMinutes) || undefined) : this.demo.startRecordings(body);
+  }
+
+  /** Known stations and their stream URL (live mode). */
+  @Get('stations')
+  stations() {
+    return this.demo.stations();
   }
 
   @Post('pause')
@@ -36,10 +45,10 @@ export class DemoController {
     return this.demo.speed(Number(speed));
   }
 
-  /** Deletes the given session (or the active one) with its data. */
+  /** Deletes the given session (or the active one, or every session with { all: true }) and its data. */
   @Post('reset')
   @HttpCode(200)
-  reset(@Body('sessionId') sessionId?: string) {
-    return this.demo.reset(sessionId);
+  reset(@Body() body: { sessionId?: string; all?: boolean }) {
+    return this.demo.reset({ sessionId: body?.sessionId, all: body?.all === true });
   }
 }

@@ -22,7 +22,7 @@ export type DetectionCallback = {
   result?: {
     settledMs: number;
     ads: { startMs: number; endMs: number | null; confidence: number; cues: string[] }[];
-    usage: { model: string; inputTokens: number; outputTokens: number };
+    usage: { model: string; inputTokens: number; outputTokens: number; latencyMs?: number };
     traceId?: string;
   };
   error?: string;

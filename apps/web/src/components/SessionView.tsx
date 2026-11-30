@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { ChunkPlayer } from '../player'
 import { useLiveSession } from '../useLiveSession'
 import { AdList } from './AdList'
+import { BehindTheScenes } from './BehindTheScenes'
 import { CounterAdPanel } from './CounterAdPanel'
 import { Dashboard } from './Dashboard'
 import { Transcript } from './Transcript'
@@ -15,7 +16,7 @@ const PLAYBACK_DELAY_MS = 45_000
 export function SessionView({ id }: { id: string }) {
   const { t, sector: sectorName } = useI18n()
   const live = useLiveSession(id)
-  const [view, setView] = useState<'live' | 'dashboard'>('live')
+  const [view, setView] = useState<'live' | 'dashboard' | 'bts'>('live')
   const [counterFor, setCounterFor] = useState<Ad | null>(null)
   const [config, setConfig] = useState<{ langfuseBaseUrl: string; langfuseProjectId: string | null } | null>(null)
   useEffect(() => {
@@ -55,6 +56,7 @@ export function SessionView({ id }: { id: string }) {
 
   const clockMs = clockNow(ingest?.clock ?? session?.clock, now)
   const finished = session?.status === 'done' || session?.mode === 'upload'
+  const isLive = session?.mode === 'live'
 
   const listenLive = () => void player.play(finished ? 0 : Math.max(0, clockMs - PLAYBACK_DELAY_MS))
   const seek = (st: string, ms: number) => {
@@ -108,9 +110,12 @@ export function SessionView({ id }: { id: string }) {
         <div>
           <h2 title={session.sourceName}>{session.sourceName}</h2>
           <p className="muted">
-            {session.mode === 'recordings' ? `×${session.speed} · ` : ''}
+            {session.mode === 'recordings' ? `×${session.speed} · ` : isLive ? '● LIVE · ' : ''}
             {t.clock} {formatTime(clockMs)}
             {ingest?.state === 'preparing' ? ` · ${t.preparing}` : ''}
+            {session.plannedEndAt && ['processing', 'pending'].includes(session.status)
+              ? ` · ${t.remaining} ${formatTime(Math.max(0, new Date(session.plannedEndAt).getTime() - now))}`
+              : ''}
             {session.estimatedCostUsd !== undefined && ` · ${t.cost} $${session.estimatedCostUsd.toFixed(4)}`}
           </p>
         </div>
@@ -169,6 +174,9 @@ export function SessionView({ id }: { id: string }) {
         <button role="tab" aria-selected={view === 'dashboard'} onClick={() => setView('dashboard')}>
           {t.viewDashboard}
         </button>
+        <button role="tab" aria-selected={view === 'bts'} onClick={() => setView('bts')}>
+          {t.viewBts}
+        </button>
       </div>
 
       {counterFor && (
@@ -179,7 +187,9 @@ export function SessionView({ id }: { id: string }) {
         />
       )}
 
-      {view === 'dashboard' ? (
+      {view === 'bts' ? (
+        <BehindTheScenes sessionId={id} version={live.adVersion} config={config} />
+      ) : view === 'dashboard' ? (
         <Dashboard sessionId={id} version={live.adVersion} />
       ) : (
       <div className="columns">
