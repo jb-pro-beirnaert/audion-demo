@@ -242,6 +242,13 @@ func (r *Run) livePipeline(ctx context.Context, idx int, rd Reader, g Growing) {
 		last := g.Finished() && avail <= end
 		c := Chunk{Index: i, StartMs: start, DurationMs: min(int64(ChunkMs), avail-start)}
 		ping := r.prepare(ctx, station, rd, c, last)
+		if t, ok := rd.(interface{ Title(int64, int64) string }); ok {
+			ping.MetadataTitle = t.Title(c.StartMs, c.EndMs())
+			// A song is playing (V7): only real talk over it is worth transcribing.
+			if ping.Type == "speech" && ping.SpeechS >= 0 && ping.SpeechS < MusicSpeechMaxS && looksLikeSong(ping.MetadataTitle) {
+				ping.Type = "music"
+			}
+		}
 		if err := postJSON(ctx, r.cfg.CoreAPIURL+"/chunks", ping); err != nil && ctx.Err() == nil {
 			slog.Error("chunk ping failed", "station", station, "index", i, "err", err)
 		}

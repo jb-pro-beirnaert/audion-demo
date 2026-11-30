@@ -1,4 +1,7 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import { FINGERPRINT_QUEUE, type FingerprintJob } from '../queue/queues.js';
 import { ConfigService } from '@nestjs/config';
 import { CostsService } from '../costs/costs.service.js';
 import { EventsService } from '../events/events.service.js';
@@ -46,6 +49,7 @@ export class AnalysisService {
     private readonly config: ConfigService,
     private readonly events: EventsService,
     private readonly costs: CostsService,
+    @InjectQueue(FINGERPRINT_QUEUE) private readonly fingerprints: Queue<FingerprintJob>,
   ) {}
 
   /** Starts the analysis of a closed ad; a no-op when it was already requested. */
@@ -161,6 +165,10 @@ export class AnalysisService {
       cb.result.usage.latencyMs,
     );
     this.events.emit('ad.analyzed', ad.sessionId, updated);
+    // V7: fingerprint the spot, so its next airings are recognised without AI.
+    if (updated.type === 'spot') {
+      await this.fingerprints.add('spot', { adId: ad.id }, { jobId: `spot-${ad.id}`, removeOnComplete: true, removeOnFail: 100 });
+    }
     if (isNew) {
       this.events.emit('alert.new_brand', ad.sessionId, {
         brand: brand.name,

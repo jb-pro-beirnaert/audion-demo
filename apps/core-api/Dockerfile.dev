@@ -1,7 +1,7 @@
-# Dev image for core-api: Node + ffmpeg (chunking). Sources are mounted by compose.yaml.
+# Dev image for core-api: Node + ffmpeg (chunking) + fpcalc (Chromaprint audio fingerprints, V7). Sources are mounted by compose.yaml.
 # procps provides `ps`, which `nest start --watch` needs to stop the previous process on reload.
 FROM node:24-bookworm-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg openssl ca-certificates procps \
+  && apt-get install -y --no-install-recommends ffmpeg openssl ca-certificates procps libchromaprint-tools \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

@@ -1,4 +1,4 @@
-// Audion demo — core database (V1–V6 tables; see specs/00-overview.md § 6).
+// Audion demo — core database (V1–V7 tables; see specs/00-overview.md § 6).
 // Only core-api writes to this database.
 
 generator client {
@@ -144,6 +144,10 @@ model AudioChunk {
   last      Boolean     @default(false)
   audioHash String?
   fromCache Boolean     @default(false)
+  /// V7: not transcribed because known spots (fingerprints) cover it entirely.
+  transcriptionSkipped Boolean @default(false)
+  /// V7: stream metadata (ICY "Artist - Title") during the chunk, live mode.
+  metadataTitle String?
   error     String?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
@@ -234,6 +238,8 @@ model Ad {
   analysisTraceId String?
   analysisError   String?
   analyzedAt      DateTime?
+  /// detector (AI) or fingerprint (V7: recognised from a known spot, no transcription or AI).
+  source          String      @default("detector")
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   session         DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -353,4 +359,64 @@ model CostEvent {
 
   @@index([sessionId])
   @@map("cost_events")
+}
+
+/// Chromaprint fingerprint of a known spot (V7): later airings are recognised without AI.
+model AdFingerprint {
+  id          String   @id @default(uuid()) @db.Uuid
+  brandId     String   @db.Uuid
+  /// The analysed ad it was computed from (its analysis is copied to the airings recognised).
+  sourceAdId  String?  @db.Uuid
+  durationMs  Int
+  /// Raw Chromaprint fingerprint (signed 32-bit integers, one per ~124 ms).
+  fingerprint Int[]
+  matches     Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([brandId])
+  @@map("ad_fingerprints")
+}
+
+/// Station ad-break jingles (V7), learnt from the audio around ad breaks.
+model StationJingle {
+  id          String   @id @default(uuid()) @db.Uuid
+  station     String
+  /// start: heard just before an ad break; end: just after it.
+  kind        String
+  fingerprint Int[]
+  /// Ad breaks this audio was heard at: confirmed as a jingle from 2.
+  hits        Int      @default(1)
+  /// Air times of the breaks counted (a replay of the same recording is not a new break).
+  airedAts    DateTime[]
+  confirmed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([station, kind])
+  @@map("station_jingles")
+}
+
+/// Audio cues found without AI (V7): ad-break jingles, passed to the detector as hints.
+model AudioCue {
+  id         BigInt   @id @default(autoincrement())
+  sessionId  String   @db.Uuid
+  station    String
+  positionMs Int
+  /// break_start | break_end
+  kind       String
+  createdAt  DateTime @default(now())
+
+  @@unique([sessionId, station, positionMs, kind])
+  @@index([sessionId, station, positionMs])
+  @@map("audio_cues")
+}
+
+/// Daily usage counters (V7 online deployment quota): sessions, counter-ads, chat questions.
+model UsageQuota {
+  day   String
+  kind  String
+  count Int    @default(0)
+
+  @@id([day, kind])
+  @@map("usage_quota")
 }

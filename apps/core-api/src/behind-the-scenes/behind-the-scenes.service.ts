@@ -74,8 +74,27 @@ export class BehindTheScenesService {
       select: { id: true, langfuseTraceId: true, status: true, brand: { select: { name: true } } },
     });
 
+    // V7: what fingerprints saved — airings recognised without transcription, detection or analysis.
+    const [fp] = await this.prisma.$queryRaw<{ recognised: number; skipped: number }[]>`
+      SELECT (SELECT COUNT(*)::int FROM ads WHERE source = 'fingerprint' AND ${where}) AS recognised,
+             (SELECT COUNT(*)::int FROM chunks WHERE "transcriptionSkipped" AND ${where}) AS skipped`;
+    const perCall = (service: string) => {
+      const rows = costs.filter((c) => c.service === service);
+      const calls = rows.reduce((s, c) => s + c.calls, 0);
+      return calls ? rows.reduce((s, c) => s + c.usd, 0) / calls : 0;
+    };
+    const fingerprints = {
+      spots: await this.prisma.adFingerprint.count(),
+      jinglesConfirmed: await this.prisma.stationJingle.count({ where: { confirmed: true } }),
+      airingsRecognised: fp?.recognised ?? 0,
+      analysisCallsAvoided: fp?.recognised ?? 0,
+      transcriptionsSkipped: fp?.skipped ?? 0,
+      estimatedSavedUsd: (fp?.recognised ?? 0) * perCall('analysis') + (fp?.skipped ?? 0) * perCall('transcription'),
+    };
+
     return {
       scope: sessionId ?? 'all',
+      fingerprints,
       evals: await this.evals(),
       audio: { hours: audioHours, chunks: audio?.chunks ?? 0, speechChunks: audio?.speech ?? 0 },
       costs: {

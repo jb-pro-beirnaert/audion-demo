@@ -56,6 +56,8 @@ type ChunkPing struct {
 	MusicS    float64 `json:"musicS"`
 	Last      bool    `json:"last"`
 	Error     string  `json:"error,omitempty"`
+	// MetadataTitle: stream title (ICY) during the chunk, live mode (V7).
+	MetadataTitle string `json:"metadataTitle,omitempty"`
 }
 
 // postJSON POSTs to core-api with a few retries (core-api restarts in dev mode).

@@ -61,3 +61,14 @@ func TestPlanChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestIcyTitlesAndSongs(t *testing.T) {
+	var ti icyTitles
+	ti.titles = []titleAt{{0, "NRJ - Hit Music Only"}, {20_000, "Dua Lipa - Houdini"}, {60_000, "Pub"}}
+	if got := ti.at(28_000, 58_000); got != "Dua Lipa - Houdini" {
+		t.Fatalf("title = %q", got)
+	}
+	if !looksLikeSong("Dua Lipa - Houdini") || looksLikeSong("NRJ - Hit Music Only") || looksLikeSong("Pub") {
+		t.Fatal("looksLikeSong is wrong")
+	}
+}

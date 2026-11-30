@@ -5,7 +5,7 @@ import { DetectionService } from '../detection/detection.service.js';
 import { EventsService } from '../events/events.service.js';
 import type { AudioChunk } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { TRANSCRIPTION_QUEUE, type TranscriptionJob } from '../queue/queues.js';
+import { FINGERPRINT_QUEUE, TRANSCRIPTION_QUEUE, type FingerprintJob, type TranscriptionJob } from '../queue/queues.js';
 
 /** Body of POST /chunks, sent by Ingest for every chunk (in order, per station). */
 export type ChunkPing = {
@@ -20,6 +20,8 @@ export type ChunkPing = {
   musicS: number;
   last: boolean;
   error?: string;
+  /** V7: stream title (ICY) during the chunk, live mode. */
+  metadataTitle?: string;
 };
 
 /** Compact chunk shape sent to the front end (chunk.ready). */
@@ -31,6 +33,7 @@ export const chunkView = (c: AudioChunk) => ({
   type: c.type,
   status: c.status,
   last: c.last,
+  metadataTitle: c.metadataTitle,
 });
 
 @Injectable()
@@ -42,6 +45,7 @@ export class ChunksService {
     private readonly events: EventsService,
     private readonly detection: DetectionService,
     @InjectQueue(TRANSCRIPTION_QUEUE) private readonly queue: Queue<TranscriptionJob>,
+    @InjectQueue(FINGERPRINT_QUEUE) private readonly fingerprints: Queue<FingerprintJob>,
   ) {}
 
   /** Stores the chunk; speech → transcription job, music → ignored, failed → skipped. */
@@ -62,6 +66,7 @@ export class ChunksService {
       musicS: ping.musicS,
       last: ping.last,
       error: ping.error ?? null,
+      metadataTitle: ping.metadataTitle || null,
     } as const;
     // Idempotent: Ingest may resend a chunk after a timeout.
     const chunk = await this.prisma.audioChunk.upsert({
@@ -92,6 +97,9 @@ export class ChunksService {
         },
       );
     } else {
+      if (chunk.status === 'ignored' && chunk.key) {
+        await this.fingerprints.add('scan-jingles', { adId: '', chunkId: chunk.id.toString() }, { jobId: `scan-${chunk.id}`, removeOnComplete: true, removeOnFail: 100 });
+      }
       if (chunk.status === 'failed') this.logger.warn(`Chunk ${ping.station}#${ping.index} failed in Ingest: ${ping.error}`);
       await this.detection.onChunkDone(ping.sessionId, ping.station);
     }

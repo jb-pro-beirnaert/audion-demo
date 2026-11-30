@@ -156,6 +156,8 @@ export type ChunkInfo = {
   status: 'pending' | 'transcribed' | 'ignored' | 'failed'
   last: boolean
   url?: string | null
+  /** V7: stream title (live), e.g. "Artist - Title" */
+  metadataTitle?: string | null
 }
 
 /** [word, startMs, endMs] */

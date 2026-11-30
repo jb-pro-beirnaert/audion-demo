@@ -39,6 +39,7 @@ type liveReader struct {
 	finished bool
 	cancel   context.CancelFunc
 	done     chan struct{}
+	titles   icyTitles
 }
 
 func newLiveReader(spec SourceSpec, dir string, maxMs int64) (*liveReader, error) {
@@ -56,6 +57,8 @@ func (r *liveReader) Prepare(ctx context.Context) error {
 	r.cancel = cancel
 	go r.record(rctx)
 	go r.watch(rctx)
+	// Song titles of the stream (ICY), at the audio position being recorded (+~5 s buffer).
+	go r.titles.watch(rctx, r.url, func() int64 { return r.AvailableMs() + liveSegmentS*1000/2 })
 	return nil
 }
 
@@ -211,3 +214,6 @@ func (r *liveReader) Close() {
 	<-r.done
 	_ = os.RemoveAll(r.dir)
 }
+
+// Title of the stream during [startMs, endMs) (ICY metadata), or "".
+func (r *liveReader) Title(startMs, endMs int64) string { return r.titles.at(startMs, endMs) }

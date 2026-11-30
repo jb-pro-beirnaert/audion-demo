@@ -74,6 +74,7 @@ export class SessionsService {
         type: c.type,
         status: c.status,
         last: c.last,
+        metadataTitle: c.metadataTitle,
         url: c.key ? await this.storage.signedUrl(Buckets.chunks, c.key) : null,
       })),
     );

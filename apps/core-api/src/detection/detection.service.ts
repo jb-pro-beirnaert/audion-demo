@@ -9,7 +9,7 @@ import { CostsService } from '../costs/costs.service.js';
 import { EventsService } from '../events/events.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { wordsToLines } from '../processing/timeline.js';
-import { DETECTION_TICK_QUEUE, type DetectionTickJob } from '../queue/queues.js';
+import { DETECTION_TICK_QUEUE, FINGERPRINT_QUEUE, type DetectionTickJob, type FingerprintJob } from '../queue/queues.js';
 import { applyDetections } from './ad-rules.js';
 import type { DetectionCallback, DetectionRequest } from './detection.types.js';
 import { windowStart } from './window.js';
@@ -43,6 +43,7 @@ export class DetectionService {
     private readonly events: EventsService,
     private readonly analysis: AnalysisService,
     @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue<DetectionTickJob>,
+    @InjectQueue(FINGERPRINT_QUEUE) private readonly fingerprints: Queue<FingerprintJob>,
   ) {}
 
   /** Called once a chunk is transcribed, ignored (music) or failed, by any process. */
@@ -177,7 +178,7 @@ export class DetectionService {
       windowStartMs,
       windowEndMs,
       final,
-      lines: wordsToLines(words).map((l) => ({ startMs: l.startMs, text: l.text })),
+      lines: await this.withCues(sessionId, station, windowStartMs, coveredMs, wordsToLines(words)),
     };
     await this.prisma.detectorState.update({
       where: { sessionId_station: { sessionId, station } },
@@ -190,6 +191,19 @@ export class DetectionService {
       await this.releasePass(sessionId, station, passId, { lastWindowEndMs: 0 });
       await this.scheduleTick(sessionId, station, RETRY_MS);
     }
+  }
+
+  /** V7: audio cues found without AI (ad-break jingles) inserted as hint lines. */
+  private async withCues(sessionId: string, station: string, from: number, to: number, lines: { startMs: number; text: string }[]) {
+    const cues = await this.prisma.audioCue.findMany({
+      where: { sessionId, station, positionMs: { gte: from, lt: to } },
+      orderBy: { positionMs: 'asc' },
+    });
+    const hints = cues.map((c) => ({
+      startMs: c.positionMs,
+      text: c.kind === 'break_start' ? '⟦audio cue: ad-break start jingle⟧' : '⟦audio cue: ad-break end jingle⟧',
+    }));
+    return [...lines.map((l) => ({ startMs: l.startMs, text: l.text })), ...hints].sort((a, b) => a.startMs - b.startMs);
   }
 
   /** Creates and starts an `ad-detection` workflow run on the Mastra server, without waiting. */
@@ -279,7 +293,12 @@ export class DetectionService {
       this.events.emit(ad.status === 'open' ? 'ad.opened' : 'ad.closed', sessionId, ad);
     }
     // Analyst: once per ad switching to closed (the claim inside makes it idempotent).
-    for (const ad of touched) if (ad.status === 'closed') await this.analysis.requestAnalysis(ad.id);
+    for (const ad of touched) {
+      if (ad.status !== 'closed') continue;
+      await this.analysis.requestAnalysis(ad.id);
+      // V7: learn the station's ad-break jingles from the audio around the breaks.
+      await this.fingerprints.add('jingle', { adId: ad.id }, { jobId: `jingle-${ad.id}`, removeOnComplete: true, removeOnFail: 100 });
+    }
     await this.costs.recordDetection(
       sessionId,
       result.usage.model,

@@ -4,7 +4,7 @@ import { useI18n } from '../i18n'
 
 type W = { text: string; startMs: number; endMs: number; ad: number; adStarts: boolean }
 type Line = { kind: 'line'; startMs: number; words: W[] }
-type Music = { kind: 'music'; startMs: number; endMs: number }
+type Music = { kind: 'music'; startMs: number; endMs: number; title: string | null }
 
 /** Same grouping as core-api: a new line after . ? ! or a pause longer than 1 s. */
 function toLines(words: WordTuple[], ads: Ad[]): Line[] {
@@ -32,8 +32,8 @@ function musicZones(chunks: ChunkInfo[]): Music[] {
     const from = c.index === 0 ? c.startMs : c.startMs + 1000
     const to = c.last ? c.endMs : c.startMs + 29_000
     const last = zones.at(-1)
-    if (last && from - last.endMs <= 1000) last.endMs = to
-    else zones.push({ kind: 'music', startMs: from, endMs: to })
+    if (last && from - last.endMs <= 1000 && (last.title ?? null) === (c.metadataTitle ?? null)) last.endMs = to
+    else zones.push({ kind: 'music', startMs: from, endMs: to, title: c.metadataTitle ?? null })
   }
   return zones
 }
@@ -81,7 +81,7 @@ export function Transcript(props: {
             <button className="ts" onClick={() => onSeek(item.startMs)}>
               {formatTime(item.startMs)}
             </button>
-            ♪ {t.musicZone} ({formatTime(item.endMs - item.startMs)})
+            ♪ {item.title ? <em lang="fr">{item.title}</em> : t.musicZone} ({formatTime(item.endMs - item.startMs)})
           </p>
         ) : (
           <p key={`l${item.startMs}-${i}`} data-item={i} className={i === currentItem ? 'line current' : 'line'}>

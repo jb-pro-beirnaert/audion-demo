@@ -9,6 +9,7 @@ import { chunkView } from '../chunks/chunks.service.js';
 import { CostsService } from '../costs/costs.service.js';
 import { DetectionService } from '../detection/detection.service.js';
 import { EventsService } from '../events/events.service.js';
+import { FingerprintService } from '../fingerprint/fingerprint.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toAbsoluteWords, type Word } from '../processing/timeline.js';
 import {
@@ -38,6 +39,7 @@ export class TranscriptionProcessor extends WorkerHost {
     private readonly costs: CostsService,
     private readonly events: EventsService,
     private readonly detection: DetectionService,
+    private readonly fingerprints: FingerprintService,
     @Inject(TRANSCRIPTION_PROVIDER) private readonly transcriber: TranscriptionProvider,
   ) {
     super();
@@ -49,6 +51,22 @@ export class TranscriptionProcessor extends WorkerHost {
 
     const audio = await this.storage.getBuffer(Buckets.chunks, chunk.key);
     const audioHash = createHash('sha256').update(audio).digest('hex');
+
+    // V7: known spots are recognised by their fingerprint, without AI. When they cover the
+    // whole chunk, it is not transcribed at all.
+    const covered = await this.fingerprints.scanChunk(chunk, audio).catch((err: Error) => {
+      this.logger.warn(`Fingerprint scan of chunk ${chunk.id} failed: ${err.message}`);
+      return false;
+    });
+    if (covered) {
+      const skipped = await this.prisma.audioChunk.update({
+        where: { id: chunk.id },
+        data: { status: 'transcribed', audioHash, transcriptionSkipped: true },
+      });
+      this.events.emit('chunk.ready', chunk.sessionId, chunkView(skipped));
+      await this.detection.onChunkDone(chunk.sessionId, chunk.station);
+      return;
+    }
     const provider = this.transcriber.name;
 
     let words: Word[];

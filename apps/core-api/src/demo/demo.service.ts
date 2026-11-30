@@ -228,7 +228,9 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     const langfuseTraces = await this.langfuse
       .deleteSessionTraces(sessions.map((x) => ({ id: x.id, from: x.createdAt })))
       .catch((err: Error) => (this.logger.warn(`Langfuse traces not deleted: ${err.message}`), 0));
-    // Cascades: chunks, words, detector state, ads, counter-ads, cost events.
+    // Cascades: chunks, words, detector state, ads, counter-ads, cost events. Audio cues have no
+    // relation (V7). Spot fingerprints and station jingles are kept, like the brands.
+    await this.prisma.audioCue.deleteMany({ where: { sessionId: { in: ids } } });
     await this.prisma.demoSession.deleteMany({ where: { id: { in: ids } } });
     for (const id of ids) this.events.emit('demo.state', id, { reset: true });
     this.logger.log(

@@ -14,3 +14,8 @@ const int = (v: string | undefined, def: number) => (v && Number.isFinite(Number
 export const TRANSCRIPTION_CONCURRENCY = int(process.env.TRANSCRIPTION_CONCURRENCY, 4);
 /** Rate limit towards the transcription API, shared by every worker (Redis-based). */
 export const TRANSCRIPTION_RATE_PER_SECOND = int(process.env.TRANSCRIPTION_RATE_PER_SECOND, 3);
+
+/** V7: fingerprint jobs (worker, needs fpcalc): "spot" after an analysis, "jingle" after an ad closes,
+ * "scan-jingles" for music chunks (not transcribed, but a jingle can sit in them). */
+export const FINGERPRINT_QUEUE = 'fingerprints';
+export type FingerprintJob = { adId: string; chunkId?: string };

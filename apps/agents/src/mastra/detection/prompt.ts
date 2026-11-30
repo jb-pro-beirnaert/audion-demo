@@ -35,7 +35,9 @@ Boundary rules (be precise to the second):
 - An ad starts at its first sentence that belongs to the advertiser, including a sung or spoken brand jingle (e.g. "Lidl, le vrai prix des bonnes choses"), never at the end of the previous ad.
 - An ad ends after its last legal mention or call to action; the next ad of the break starts right there.
 - When the brand changes, a new ad starts, even without a pause. A retailer advertising a product is one ad (e.g. a Roborock vacuum "chez Cdiscount" = one Cdiscount ad).
-- A host announcing "la pub" or "on se retrouve après" is not part of the ad.`;
+- A host announcing "la pub" or "on se retrouve après" is not part of the ad.
+
+Lines like "⟦audio cue: ad-break start jingle⟧" are added by the system from the audio itself (the station's ad-break jingle, recognised without AI), not spoken words: an ad break usually starts right after a start cue and ends at an end cue. Use them as hints for boundaries; never report a cue as an ad.`;
 
 export type PromptLine = { startMs: number; text: string };
 
