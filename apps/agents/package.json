@@ -1,7 +1,7 @@
 {
   "name": "agents",
   "version": "1.0.0",
-  "description": "Audion agents: ad detector, analyst, counter-ad workflow (Mastra server).",
+  "description": "Audion agents: ad detector, analyst, counter-ad workflow, chat agent (Mastra server).",
   "main": "index.js",
   "private": true,
   "scripts": {
@@ -12,7 +12,8 @@
     "eval:detection": "tsx --env-file-if-exists=../../.env evals/detection.ts",
     "typecheck": "tsc --noEmit -p tsconfig.eval.json",
     "eval:analyst": "tsx --env-file-if-exists=../../.env evals/analyst.ts",
-    "eval:counter-ad": "tsx --env-file-if-exists=../../.env evals/counter-ad.ts"
+    "eval:counter-ad": "tsx --env-file-if-exists=../../.env evals/counter-ad.ts",
+    "eval:chat": "MCP_URL=${MCP_URL:-http://localhost:8090/mcp} tsx --env-file-if-exists=../../.env evals/chat.ts"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +27,7 @@
     "@mastra/core": "1.86.0",
     "@mastra/langfuse": "^1.7.2",
     "@mastra/libsql": "1.32.0",
+    "@mastra/mcp": "^2.11.0",
     "@mastra/observability": "1.24.3",
     "zod": "^4.4.3"
   },

@@ -4,6 +4,7 @@ import { DashboardController } from './dashboard.controller.js';
 
 @Module({
   providers: [DashboardService],
+  exports: [DashboardService],
   controllers: [DashboardController]
 })
 export class DashboardModule {}

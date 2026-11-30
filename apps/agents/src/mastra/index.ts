@@ -5,6 +5,8 @@ import { Observability, SensitiveDataFilter } from '@mastra/observability';
 import { adAnalyst } from './agents/ad-analyst';
 import { copywriter, critic, strategist } from './agents/counter-ad';
 import { adDetector } from './agents/ad-detector';
+import { chatAgent } from './agents/chat-agent';
+import { chatRoute } from './chat/route';
 import { adAnalysisWorkflow } from './workflows/ad-analysis';
 import { adDetectionWorkflow } from './workflows/ad-detection';
 import { counterAdWorkflow } from './workflows/counter-ad';
@@ -13,7 +15,7 @@ import { counterAdWorkflow } from './workflows/counter-ad';
 const langfuse = process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY;
 
 export const mastra = new Mastra({
-  agents: { adDetector, adAnalyst, strategist, copywriter, critic },
+  agents: { adDetector, adAnalyst, strategist, copywriter, critic, chatAgent },
   workflows: { adDetectionWorkflow, adAnalysisWorkflow, counterAdWorkflow },
   // Workflow run state only (LibSQL file, in a Docker volume under Compose).
   storage: new LibSQLStore({
@@ -23,6 +25,7 @@ export const mastra = new Mastra({
   server: {
     host: process.env.MASTRA_HOST || 'localhost',
     port: 4111,
+    apiRoutes: [chatRoute],
   },
   observability: new Observability({
     configs: {

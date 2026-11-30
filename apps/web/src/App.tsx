@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type DemoState, type Session } from './api'
+import { ChatPanel } from './components/ChatPanel'
 import { ControlPanel } from './components/ControlPanel'
 import { SessionView } from './components/SessionView'
 import { useI18n, type Lang } from './i18n'
@@ -11,6 +12,7 @@ export default function App() {
   const [sessionId, setSessionId] = useState<string | null>(sessionFromHash)
   const [history, setHistory] = useState<Session[]>([])
   const [demo, setDemo] = useState<DemoState | null>(null)
+  const [chat, setChat] = useState(false)
 
   const refresh = useCallback(() => {
     api.sessions().then(setHistory, () => setHistory([]))
@@ -49,6 +51,9 @@ export default function App() {
           <h1>{t.appTitle}</h1>
           <p className="muted">{t.tagline}</p>
         </div>
+        <button className="primary chat-toggle" aria-pressed={chat} onClick={() => setChat((c) => !c)}>
+          💬 {t.chatOpen}
+        </button>
         <div className="lang" role="group" aria-label={t.language}>
           {(['fr', 'en'] as Lang[]).map((l) => (
             <button key={l} aria-pressed={lang === l} onClick={() => setLang(l)}>
@@ -85,6 +90,7 @@ export default function App() {
           </section>
         )}
       </main>
+      {chat && <ChatPanel onClose={() => setChat(false)} />}
     </>
   )
 }

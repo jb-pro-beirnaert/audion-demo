@@ -10,6 +10,7 @@
 #   agents         http://localhost:4111   (Mastra server + Studio)
 #   garage (S3)    http://localhost:3900   (signed URLs opened by the browser)
 #   ingest         internal :8080          (control API, called by core-api)
+#   mcp-server     localhost:8090/mcp      (read-only MCP tools, bearer token)
 #   classifier     internal :8000          (POST /classify)
 #   postgres       localhost:5432          (bound to 127.0.0.1, for the Prisma CLI from the host)
 #   redis          localhost:6379          (bound to 127.0.0.1)
@@ -40,6 +41,7 @@ x-core-api-env: &core-api-env
   AGENTS_URL: http://agents:4111
   INGEST_URL: http://ingest:8080
   RECORDINGS_TZ: ${RECORDINGS_TZ:-Europe/Paris}
+  READ_API_TOKEN: ${READ_API_TOKEN:-9e385c4510d4001934126e522f8a8fac38dbe35102072551}
   S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:3900}
 
 services:
@@ -224,6 +226,8 @@ services:
       <<: *s3-env
       # Counter-ad voice: google (needs GOOGLE_TTS_API_KEY) or espeak (offline fallback); auto picks google when the key is set.
       SPEECH_PROVIDER: ${SPEECH_PROVIDER:-auto}
+      MCP_URL: http://mcp-server:8090/mcp
+      MCP_TOKEN: ${MCP_TOKEN:-0cc604f45a588ddb0499ffb82275400432dd1dfbc91aecc9}
       # File events from macOS bind mounts are unreliable: poll for hot reload.
       CHOKIDAR_USEPOLLING: "true"
     ports:
@@ -232,6 +236,24 @@ services:
       - ./apps/agents:/app
       - agents-node-modules:/app/node_modules
       - mastra-data:/data/mastra
+
+  # Read-only MCP server (official SDK) used by the chat agent; reads through core-api only.
+  mcp-server:
+    <<: *node-dev
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    environment:
+      PORT: "8090"
+      CORE_API_URL: http://core-api:3000
+      MCP_TOKEN: ${MCP_TOKEN:-0cc604f45a588ddb0499ffb82275400432dd1dfbc91aecc9}
+      READ_API_TOKEN: ${READ_API_TOKEN:-9e385c4510d4001934126e522f8a8fac38dbe35102072551}
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./apps/mcp-server:/app
+      - mcp-server-node-modules:/app/node_modules
+    depends_on:
+      - core-api
 
   web:
     <<: *node-dev
@@ -272,4 +294,5 @@ volumes:
   mastra-data:
   core-api-node-modules:
   agents-node-modules:
+  mcp-server-node-modules:
   web-node-modules:

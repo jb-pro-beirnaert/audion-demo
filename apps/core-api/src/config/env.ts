@@ -10,6 +10,7 @@ const REQUIRED = [
   'S3_PUBLIC_ENDPOINT',
   'S3_ACCESS_KEY_ID',
   'S3_SECRET_ACCESS_KEY',
+  'READ_API_TOKEN',
 ] as const;
 
 /** Required only by the selected transcription provider. */
