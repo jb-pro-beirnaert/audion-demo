@@ -5,7 +5,7 @@ Repository root: `/Users/jeanbrycebeirnaert/Documents/travail/audion/code/audion
 The project spec lives in `specs/`. Read `specs/00-overview.md`, then the current version's file, before any task.
 
 ## Current version
-V3 — see `specs/v3-analysis-dashboard.md` (update this line at every version change).
+V4 — see `specs/v4-counter-ad.md` (update this line at every version change).
 
 ## Mandatory rules
 - **Never create a framework-based service** (front end, NestJS, Mastra, or any service with an official scaffolding command such as `npm create …` or a framework CLI) file by file. Jean-Bryce creates them with that command. If one is missing, stop and give him the command.

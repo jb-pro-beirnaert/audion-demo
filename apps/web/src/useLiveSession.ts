@@ -10,6 +10,8 @@ export type LiveSession = {
   alerts: NewBrandAlert[]
   /** Bumped on every ad change: the dashboard refreshes on it. */
   adVersion: number
+  /** Bumped on every counter-ad step, per counter-ad: its panel refetches on it. */
+  counterAdVersion: Record<string, number>
   error: string | null
   deleted: boolean
 }
@@ -33,6 +35,7 @@ export function useLiveSession(id: string): LiveSession {
     chunks: {},
     alerts: [],
     adVersion: 0,
+    counterAdVersion: {},
     error: null,
     deleted: false,
   })
@@ -113,6 +116,12 @@ export function useLiveSession(id: string): LiveSession {
     on<Ad>('ad.opened', upsertAd)
     on<Ad>('ad.closed', upsertAd)
     on<Ad>('ad.analyzed', upsertAd)
+    const bumpCounterAd = (d: { counterAdId?: string; id?: string }) => {
+      const key = d.counterAdId ?? d.id
+      if (key) set((s) => ({ ...s, counterAdVersion: { ...s.counterAdVersion, [key]: (s.counterAdVersion[key] ?? 0) + 1 } }))
+    }
+    on<{ counterAdId: string }>('counter_ad.step', bumpCounterAd)
+    on<{ id: string }>('counter_ad.ready', bumpCounterAd)
     on<NewBrandAlert>('alert.new_brand', (a) => set((s) => ({ ...s, alerts: [a, ...s.alerts].slice(0, 20) })))
 
     return () => {

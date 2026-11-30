@@ -12,7 +12,9 @@ export type EventType =
   | 'ad.opened'
   | 'ad.closed'
   | 'ad.analyzed'
-  | 'alert.new_brand';
+  | 'alert.new_brand'
+  | 'counter_ad.step'
+  | 'counter_ad.ready';
 
 export type AppEvent = { type: EventType; sessionId: string; data: unknown };
 

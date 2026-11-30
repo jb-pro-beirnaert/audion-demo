@@ -1,0 +1,7 @@
+# Dev image for the agents (Mastra): Node + ffmpeg (spot duration, background music, mixing)
+# + espeak-ng (offline fallback voice when no Google TTS key is set). Sources are mounted by compose.yaml.
+FROM node:24-bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg espeak-ng ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app

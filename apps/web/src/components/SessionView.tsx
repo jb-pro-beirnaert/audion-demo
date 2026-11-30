@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { ChunkPlayer } from '../player'
 import { useLiveSession } from '../useLiveSession'
 import { AdList } from './AdList'
+import { CounterAdPanel } from './CounterAdPanel'
 import { Dashboard } from './Dashboard'
 import { Transcript } from './Transcript'
 
@@ -15,6 +16,7 @@ export function SessionView({ id }: { id: string }) {
   const { t, sector: sectorName } = useI18n()
   const live = useLiveSession(id)
   const [view, setView] = useState<'live' | 'dashboard'>('live')
+  const [counterFor, setCounterFor] = useState<Ad | null>(null)
   const [config, setConfig] = useState<{ langfuseBaseUrl: string; langfuseProjectId: string | null } | null>(null)
   useEffect(() => {
     api.config().then(setConfig, () => setConfig(null))
@@ -169,6 +171,14 @@ export function SessionView({ id }: { id: string }) {
         </button>
       </div>
 
+      {counterFor && (
+        <CounterAdPanel
+          ad={ads.find((a) => a.id === counterFor.id) ?? counterFor}
+          version={live.counterAdVersion}
+          onClose={() => setCounterFor(null)}
+        />
+      )}
+
       {view === 'dashboard' ? (
         <Dashboard sessionId={id} version={live.adVersion} />
       ) : (
@@ -207,6 +217,7 @@ export function SessionView({ id }: { id: string }) {
             config={config}
             onSeek={seek}
             onReplay={(ad) => void replay(ad)}
+            onCounterAd={setCounterFor}
           />
         </section>
       </div>

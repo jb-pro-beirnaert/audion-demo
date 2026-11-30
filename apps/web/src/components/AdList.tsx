@@ -18,9 +18,10 @@ export function AdList(props: {
   config: Cfg
   onSeek: (station: string, ms: number) => void
   onReplay: (ad: Ad) => void
+  onCounterAd: (ad: Ad) => void
 }) {
   const { t, sector: sectorName } = useI18n()
-  const { ads, words, airedAtBase, station, currentMs, config, onSeek, onReplay } = props
+  const { ads, words, airedAtBase, station, currentMs, config, onSeek, onReplay, onCounterAd } = props
   const [open, setOpen] = useState<string | null>(null)
   if (ads.length === 0) return <p className="muted">{t.adsEmpty}</p>
 
@@ -86,6 +87,9 @@ export function AdList(props: {
               </button>
               <button aria-expanded={expanded} onClick={() => setOpen(expanded ? null : ad.id)}>
                 {expanded ? t.less : t.details}
+              </button>
+              <button className="counter" onClick={() => onCounterAd(ad)} disabled={!ad.brand || ad.status !== 'closed'}>
+                ⚡ {t.counterAd}
               </button>
             </div>
             {expanded && (

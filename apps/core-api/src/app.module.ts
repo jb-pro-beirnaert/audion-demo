@@ -16,6 +16,7 @@ import { HealthController } from './health/health.controller.js';
 import { AnalysisModule } from './analysis/analysis.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { AdsModule } from './ads/ads.module.js';
+import { CounterAdsModule } from './counter-ads/counter-ads.module.js';
 
 /** Modules shared by the API (main.ts) and the worker (worker.ts). */
 export const sharedImports = [
@@ -46,6 +47,7 @@ export const sharedImports = [
     AnalysisModule,
     DashboardModule,
     AdsModule,
+    CounterAdsModule,
   ],
   controllers: [HealthController],
 })

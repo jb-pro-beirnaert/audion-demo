@@ -210,6 +210,10 @@ services:
 
   agents:
     <<: *node-dev
+    image: audion/agents-dev
+    build:
+      context: ./apps/agents
+      dockerfile: Dockerfile.dev
     working_dir: /app
     command: sh -c "npm install --no-audit --no-fund && npm run dev"
     environment:
@@ -217,6 +221,9 @@ services:
       CORE_API_URL: http://core-api:3000
       MASTRA_STORAGE_URL: file:/data/mastra/mastra.db
       DETECTOR_MODEL: ${DETECTOR_MODEL:-openai/gpt-6-luna}
+      <<: *s3-env
+      # Counter-ad voice: google (needs GOOGLE_TTS_API_KEY) or espeak (offline fallback); auto picks google when the key is set.
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-auto}
       # File events from macOS bind mounts are unreliable: poll for hot reload.
       CHOKIDAR_USEPOLLING: "true"
     ports:

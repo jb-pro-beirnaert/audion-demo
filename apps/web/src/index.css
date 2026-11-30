@@ -226,3 +226,26 @@ fieldset.field legend { font-size: 0.85rem; color: var(--muted); margin-bottom: 
 .timeline .mark.active { stroke: var(--text); }
 .legend { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
 .legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+
+/* --- V4: counter-ad panel --- */
+.modal { position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; justify-content: center; align-items: flex-start; padding: 4vh 16px; z-index: 10; overflow-y: auto; }
+.modal-body { width: min(760px, 100%); }
+.modal-body .card-title button { border: 0; background: transparent; font-size: 1.1rem; }
+.modal-body h4 { font-size: 0.9rem; margin: 0 0 0.3rem; }
+.modal-body section { border-top: 1px solid var(--border); padding-top: 0.6rem; }
+.modal-body textarea { width: 100%; font: inherit; padding: 0.5rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.modal-body audio { width: 100%; }
+.modal-body .row button { padding: 0.45rem 0.9rem; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); }
+.modal-body .row button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.small { font-size: 0.8rem; }
+.script { white-space: pre-line; background: var(--bg); padding: 0.6rem 0.75rem; border-radius: 8px; }
+.notes { margin: 0.3rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
+.ca-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0; margin: 0; counter-reset: s; }
+.ca-steps li { font-size: 0.8rem; padding: 0.25rem 0.6rem; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.ca-steps li.running { border-color: var(--accent); color: var(--accent); animation: pulse 1s infinite alternate; }
+.ca-steps li.done { background: var(--ok); border-color: var(--ok); color: #fff; }
+.ca-steps li.waiting { border-color: var(--warn); color: var(--warn); font-weight: 600; }
+.ca-steps li.rejected { border-color: var(--err); color: var(--err); }
+@keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .ca-steps li.running { animation: none; } }
+.ad-actions button.counter { margin-left: auto; font-weight: 600; }

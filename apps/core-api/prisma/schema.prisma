@@ -1,4 +1,4 @@
-// Audion demo — core database (V1–V3 tables; see specs/00-overview.md § 6).
+// Audion demo — core database (V1–V4 tables; see specs/00-overview.md § 6).
 // Only core-api writes to this database.
 
 generator client {
@@ -238,6 +238,7 @@ model Ad {
   updatedAt       DateTime    @updatedAt
   session         DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   brand           Brand?      @relation(fields: [brandId], references: [id])
+  counterAds      CounterAd[]
 
   @@index([sessionId, station, startMs])
   @@index([brandId])
@@ -255,19 +256,89 @@ model Brand {
   sector           String
   /// Fictional brands are only used for counter-ads (V4).
   fictional        Boolean   @default(false)
+  /// Fictional brands: { positioning, products: [], tone } (French).
+  profile          Json?
   firstDetectedAt  DateTime  @default(now())
   firstStation     String?
   createdAt        DateTime  @default(now())
   ads              Ad[]
+  counterAds       CounterAd[]
 
   @@map("brands")
+}
+
+enum CounterAdStatus {
+  running
+  awaiting_approval
+  approved
+  rejected
+  failed
+}
+
+/// A counter-ad (V4): from a competitor's ad to a spot, approved by a human.
+model CounterAd {
+  id              String          @id @default(uuid()) @db.Uuid
+  adId            String          @db.Uuid
+  /// Fictional brand the spot is written for.
+  brandId         String          @db.Uuid
+  /// counter_offer | differentiate | same_audience
+  goal            String
+  /// 20 or 30 seconds.
+  format          Int
+  /// Workflow run number: "change angle" starts a new attempt.
+  attempt         Int             @default(1)
+  runId           String?
+  status          CounterAdStatus @default(running)
+  /// Chosen angle { title, idea } and the 3 proposed (French).
+  angle           Json?
+  angles          Json?
+  justification   String?
+  /// Titles of the angles already tried (excluded by the strategist).
+  triedAngles     String[]
+  ssml            String?
+  voiceDirections String?
+  /// Critic notes of the last review (French) and the automatic checks.
+  criticNotes     Json?
+  rewrites        Int             @default(0)
+  /// Key in the Garage `spots` bucket.
+  spotKey         String?
+  durationS       Float?
+  voice           Json?
+  /// Same stations and time slots as the competitor (computed by core-api).
+  airingRecommendation Json?
+  /// Every step event received from the workflow (for the live view).
+  steps           Json            @default("[]")
+  langfuseTraceId String?
+  error           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  ad              Ad              @relation(fields: [adId], references: [id], onDelete: Cascade)
+  brand           Brand           @relation(fields: [brandId], references: [id])
+
+  @@index([adId])
+  @@map("counter_ads")
+}
+
+/// Human decisions and sensitive actions; kept by a session reset.
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  /// "user" (front end) or a service name.
+  actor     String
+  action    String
+  /// e.g. "counter_ad:<id>"
+  target    String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([target])
+  @@map("audit_log")
 }
 
 /// Usage of every external call, with its estimated cost.
 model CostEvent {
   id               BigInt       @id @default(autoincrement())
   sessionId        String?      @db.Uuid
-  /// transcription | detection | analysis (later: counter_ad, tts, chat)
+  /// transcription | detection | analysis | counter_ad | tts (later: chat)
   service          String
   provider         String
   model            String

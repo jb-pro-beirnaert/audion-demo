@@ -85,6 +85,47 @@ export type Dashboard = {
 
 export type DashboardFilters = { sessionId?: string; station?: string; sector?: string; from?: string; to?: string }
 
+export type FictionalBrand = Brand & { profile: { positioning: string; products: string[]; tone: string } | null }
+
+export type CounterAdStep = { step: string; status: string; at: string; data: Record<string, unknown> }
+
+export type CounterAd = {
+  id: string
+  adId: string
+  brandId: string
+  brand: Brand
+  goal: 'counter_offer' | 'differentiate' | 'same_audience'
+  format: 20 | 30
+  attempt: number
+  status: 'running' | 'awaiting_approval' | 'approved' | 'rejected' | 'failed'
+  angle: { title: string; idea: string } | null
+  angles: { title: string; idea: string }[] | null
+  justification: string | null
+  triedAngles: string[]
+  ssml: string | null
+  voiceDirections: string | null
+  criticNotes: {
+    notes: string[]
+    pass: boolean
+    average: number
+    checks: { words: number; wordRange: [number, number]; brandMentions: number; legalOk: boolean; competitorNamed: boolean }
+    judgement: { clarity: number; hook: number; angleConsistency: number }
+  } | null
+  rewrites: number
+  durationS: number | null
+  voice: { speakingRate: number; pitch: number; provider?: string } | null
+  airingRecommendation: {
+    airings: number
+    stations: { station: string; count: number }[]
+    slots: { slot: string; count: number }[]
+    rationale: string
+  } | null
+  steps: CounterAdStep[]
+  spotUrl: string | null
+  langfuseTraceId: string | null
+  error: string | null
+}
+
 export type Replay = { station: string; startMs: number; endMs: number; chunks: { index: number; startMs: number; endMs: number; last: boolean; url: string }[] }
 
 export type ChunkInfo = {
@@ -144,6 +185,14 @@ export const api = {
   replay: (adId: string) => fetch(`/api/ads/${adId}/replay`).then((r) => json<Replay>(r)),
   reanalyse: (adId: string) => post<{ started: boolean }>(`/ads/${adId}/analyze`),
   config: () => fetch('/api/config').then((r) => json<{ langfuseBaseUrl: string; langfuseProjectId: string | null }>(r)),
+  fictionalBrands: () => fetch('/api/brands/fictional').then((r) => json<FictionalBrand[]>(r)),
+  counterAdsFor: (adId: string) => fetch(`/api/ads/${adId}/counter-ads`).then((r) => json<CounterAd[]>(r)),
+  counterAd: (id: string) => fetch(`/api/counter-ads/${id}`).then((r) => json<CounterAd>(r)),
+  createCounterAd: (adId: string, body: { brandId: string; goal: string; format: number }) =>
+    post<CounterAd>(`/ads/${adId}/counter-ads`, body),
+  decide: (id: string, body: { decision: 'approve' | 'reject' | 'edit'; text?: string; voice?: { speakingRate: number; pitch: number } }) =>
+    post<CounterAd>(`/counter-ads/${id}/decision`, body),
+  changeAngle: (id: string) => post<CounterAd>(`/counter-ads/${id}/change-angle`),
   events: (sessionId: string) => new EventSource(`/api/events?sessionId=${sessionId}`),
   /** Upload with progress (fetch has no upload progress). */
   upload: (file: File, station: string, onProgress: (ratio: number) => void) =>
@@ -212,3 +261,15 @@ const SECTOR_SLOT: Record<string, number> = {
 }
 export const sectorColor = (sector: string | null | undefined) =>
   sector && SECTOR_SLOT[sector] ? `var(--series-${SECTOR_SLOT[sector]})` : 'var(--series-other)'
+
+/** Plain text of the SSML script (what the voice reads). */
+export const ssmlToText = (ssml: string) =>
+  ssml
+    .replace(/<break[^>]*>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*/g, '\n')
+    .trim()
