@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, formatTime, type Session } from './api'
+import { api, type DemoState, type Session } from './api'
+import { ControlPanel } from './components/ControlPanel'
 import { SessionView } from './components/SessionView'
-import { SourcePanel } from './components/SourcePanel'
 import { useI18n, type Lang } from './i18n'
 
 const sessionFromHash = () => /^#\/sessions\/([0-9a-f-]{36})$/.exec(window.location.hash)?.[1] ?? null
@@ -10,25 +10,36 @@ export default function App() {
   const { t, lang, setLang } = useI18n()
   const [sessionId, setSessionId] = useState<string | null>(sessionFromHash)
   const [history, setHistory] = useState<Session[]>([])
+  const [demo, setDemo] = useState<DemoState | null>(null)
 
-  const refreshHistory = useCallback(() => {
+  const refresh = useCallback(() => {
     api.sessions().then(setHistory, () => setHistory([]))
+    api.demoState().then(setDemo, () => setDemo(null))
   }, [])
 
   useEffect(() => {
-    refreshHistory()
+    refresh()
+    const timer = setInterval(refresh, 5000)
     const onHash = () => setSessionId(sessionFromHash())
     window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [refreshHistory])
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('hashchange', onHash)
+    }
+  }, [refresh])
 
   useEffect(() => {
     document.title = t.appTitle
   }, [t])
 
+  // Open the running session by default.
+  useEffect(() => {
+    if (!sessionId && demo?.session) window.location.hash = `#/sessions/${demo.session.id}`
+  }, [sessionId, demo])
+
   const open = (id: string) => {
     window.location.hash = `#/sessions/${id}`
-    refreshHistory()
+    refresh()
   }
 
   return (
@@ -49,7 +60,7 @@ export default function App() {
 
       <main className="layout">
         <aside className="stack">
-          <SourcePanel onStarted={open} />
+          <ControlPanel demo={demo} onStarted={open} onChanged={refresh} />
           <section className="card">
             <h2>{t.history}</h2>
             <ul className="history">
@@ -58,8 +69,7 @@ export default function App() {
                   <button aria-current={s.id === sessionId} onClick={() => open(s.id)}>
                     <span className="name">{s.sourceName}</span>
                     <span className="muted">
-                      {s.station.toUpperCase()}
-                      {s.durationMs ? ` · ${formatTime(s.durationMs)}` : ''} · {t[`status_${s.status}`]}
+                      {s.stations.map((x) => x.station.toUpperCase()).join(', ')} · {t[`status_${s.status}`]}
                     </span>
                   </button>
                 </li>

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { GroqProvider } from './groq.provider.js';
 import { TRANSCRIPTION_PROVIDER } from './transcription.types.js';
 import { VoxtralProvider } from './voxtral.provider.js';
 
@@ -15,6 +16,12 @@ import { VoxtralProvider } from './voxtral.provider.js';
           return new VoxtralProvider(
             config.getOrThrow('MISTRAL_API_KEY'),
             config.getOrThrow('VOXTRAL_MODEL'),
+          );
+        }
+        if (name === 'groq') {
+          return new GroqProvider(
+            config.getOrThrow('GROQ_API_KEY'),
+            config.getOrThrow('GROQ_TRANSCRIPTION_MODEL'),
           );
         }
         throw new Error(`Unknown transcription provider "${name}"`);

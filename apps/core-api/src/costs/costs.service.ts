@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 // Estimated prices (USD). Sources noted in poc/RESULTS.md; to confirm on the providers' pricing pages.
 const AUDIO_USD_PER_SECOND: Record<string, number> = {
   voxtral: 0.003 / 60,
+  groq: 0.111 / 3600,
 };
 /** USD per 1M tokens: [input, output]. */
 const TOKEN_USD_PER_MILLION: Record<string, [number, number]> = {

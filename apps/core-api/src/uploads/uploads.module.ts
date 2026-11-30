@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { ProcessingModule } from '../processing/processing.module.js';
+import { DemoModule } from '../demo/demo.module.js';
 import { UploadsController } from './uploads.controller.js';
 
 @Module({
-  imports: [ProcessingModule],
+  imports: [DemoModule],
   controllers: [UploadsController],
 })
 export class UploadsModule {}

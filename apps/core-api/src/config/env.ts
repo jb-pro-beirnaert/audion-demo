@@ -1,15 +1,21 @@
 // Environment validation: fail fast at startup with a clear message (specs/00-overview.md § 2).
+// Shared by the API (main.ts) and the BullMQ worker (worker.ts).
 
 const REQUIRED = [
   'DATABASE_URL',
-  'RADIO_DIR',
-  'UPLOADS_DIR',
   'AGENTS_URL',
+  'REDIS_URL',
+  'INGEST_URL',
+  'S3_ENDPOINT',
+  'S3_PUBLIC_ENDPOINT',
+  'S3_ACCESS_KEY_ID',
+  'S3_SECRET_ACCESS_KEY',
 ] as const;
 
 /** Required only by the selected transcription provider. */
 const PROVIDER_VARS: Record<string, string[]> = {
   voxtral: ['MISTRAL_API_KEY', 'VOXTRAL_MODEL'],
+  groq: ['GROQ_API_KEY', 'GROQ_TRANSCRIPTION_MODEL'],
 };
 
 export function validateEnv(env: Record<string, unknown>) {
@@ -29,4 +35,16 @@ export function validateEnv(env: Record<string, unknown>) {
     );
   }
   return { ...env, TRANSCRIPTION_PROVIDER: provider };
+}
+
+/** host/port/password of REDIS_URL, in the shape BullMQ and ioredis expect. */
+export function redisConnection(url: string) {
+  const u = new URL(url);
+  return {
+    host: u.hostname,
+    port: Number(u.port || 6379),
+    password: u.password || undefined,
+    // Required by BullMQ workers (blocking commands).
+    maxRetriesPerRequest: null,
+  };
 }

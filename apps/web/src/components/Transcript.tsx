@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { formatTime, type Ad, type WordTuple } from '../api'
+import { formatTime, type Ad, type ChunkInfo, type WordTuple } from '../api'
 import { useI18n } from '../i18n'
 
 type W = { text: string; startMs: number; endMs: number; ad: number; adStarts: boolean }
-type Line = { startMs: number; words: W[] }
+type Line = { kind: 'line'; startMs: number; words: W[] }
+type Music = { kind: 'music'; startMs: number; endMs: number }
 
 /** Same grouping as core-api: a new line after . ? ! or a pause longer than 1 s. */
 function toLines(words: WordTuple[], ads: Ad[]): Line[] {
@@ -14,7 +15,7 @@ function toLines(words: WordTuple[], ads: Ad[]): Line[] {
     const w: W = { text, startMs, endMs, ad, adStarts: ad >= 0 && prev?.ad !== ad }
     const cur = lines.at(-1)
     if (!cur || !prev || /[.?!]$/.test(prev.text) || startMs - prev.endMs > 1000) {
-      lines.push({ startMs, words: [w] })
+      lines.push({ kind: 'line', startMs, words: [w] })
     } else {
       cur.words.push(w)
     }
@@ -23,60 +24,87 @@ function toLines(words: WordTuple[], ads: Ad[]): Line[] {
   return lines
 }
 
-/** Scrolling transcript; ad words are highlighted, the word being played is underlined. */
+/** Music chunks (not transcribed) merged into zones, over the part of the timeline they own. */
+function musicZones(chunks: ChunkInfo[]): Music[] {
+  const zones: Music[] = []
+  for (const c of chunks) {
+    if (c.status !== 'ignored') continue
+    const from = c.index === 0 ? c.startMs : c.startMs + 1000
+    const to = c.last ? c.endMs : c.startMs + 29_000
+    const last = zones.at(-1)
+    if (last && from - last.endMs <= 1000) last.endMs = to
+    else zones.push({ kind: 'music', startMs: from, endMs: to })
+  }
+  return zones
+}
+
+/** Scrolling transcript of one station: ads highlighted, music zones shown, word being heard underlined. */
 export function Transcript(props: {
   words: WordTuple[]
   ads: Ad[]
-  currentMs: number
+  chunks: ChunkInfo[]
+  currentMs: number | null
   follow: boolean
   onSeek: (ms: number) => void
 }) {
   const { t } = useI18n()
-  const { words, ads, currentMs, follow, onSeek } = props
-  const lines = useMemo(() => toLines(words, ads), [words, ads])
+  const { words, ads, chunks, currentMs, follow, onSeek } = props
+  const items = useMemo(
+    () => [...toLines(words, ads), ...musicZones(chunks)].sort((a, b) => a.startMs - b.startMs),
+    [words, ads, chunks],
+  )
   const box = useRef<HTMLDivElement>(null)
+  const now = currentMs ?? -1
 
-  const currentLine = useMemo(() => {
+  const currentItem = useMemo(() => {
     let i = -1
-    for (let k = 0; k < lines.length && lines[k]!.startMs <= currentMs; k++) i = k
+    for (let k = 0; k < items.length && items[k]!.startMs <= now; k++) i = k
     return i
-  }, [lines, currentMs])
+  }, [items, now])
 
   useEffect(() => {
-    if (!follow || currentLine < 0) return
-    box.current
-      ?.querySelector(`[data-line="${currentLine}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [currentLine, follow])
+    if (!follow) return
+    const el =
+      currentItem >= 0
+        ? box.current?.querySelector(`[data-item="${currentItem}"]`)
+        : box.current?.lastElementChild
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [currentItem, follow, items.length])
 
-  if (lines.length === 0) return <p className="muted">{t.transcriptEmpty}</p>
+  if (items.length === 0) return <p className="muted">{t.transcriptEmpty}</p>
 
   return (
     <div className="transcript" ref={box}>
-      {lines.map((line, i) => (
-        <p key={line.startMs} data-line={i} className={i === currentLine ? 'line current' : 'line'}>
-          <button className="ts" onClick={() => onSeek(line.startMs)}>
-            {formatTime(line.startMs)}
-          </button>
-          {line.words.map((w) => (
-            <span key={w.startMs}>
-              {w.adStarts && (
-                <span className={`ad-tag c${w.ad % 6}`}>
-                  {t.ad} {w.ad + 1}
-                </span>
-              )}
-              <span
-                className={[
-                  w.ad >= 0 ? `ad c${w.ad % 6}` : '',
-                  currentMs >= w.startMs && currentMs < w.endMs + 150 ? 'now' : '',
-                ].join(' ')}
-              >
-                {w.text}
-              </span>{' '}
-            </span>
-          ))}
-        </p>
-      ))}
+      {items.map((item, i) =>
+        item.kind === 'music' ? (
+          <p key={`m${item.startMs}`} data-item={i} className={i === currentItem ? 'music current' : 'music'}>
+            <button className="ts" onClick={() => onSeek(item.startMs)}>
+              {formatTime(item.startMs)}
+            </button>
+            ♪ {t.musicZone} ({formatTime(item.endMs - item.startMs)})
+          </p>
+        ) : (
+          <p key={`l${item.startMs}-${i}`} data-item={i} className={i === currentItem ? 'line current' : 'line'}>
+            <button className="ts" onClick={() => onSeek(item.startMs)}>
+              {formatTime(item.startMs)}
+            </button>
+            {item.words.map((w, k) => (
+              <span key={k}>
+                {w.adStarts && (
+                  <span className={`ad-tag c${w.ad % 6}`}>
+                    {t.ad} {w.ad + 1}
+                  </span>
+                )}
+                <span
+                  className={[w.ad >= 0 ? `ad c${w.ad % 6}` : '', now >= w.startMs && now < w.endMs + 150 ? 'now' : ''].join(' ')}
+                >
+                  {w.text}
+                </span>{' '}
+              </span>
+            ))}
+          </p>
+        ),
+      )}
     </div>
   )
 }

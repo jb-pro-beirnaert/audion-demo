@@ -5,7 +5,7 @@ Repository root: `/Users/jeanbrycebeirnaert/Documents/travail/audion/code/audion
 The project spec lives in `specs/`. Read `specs/00-overview.md`, then the current version's file, before any task.
 
 ## Current version
-V1 — see `specs/v1-mvp.md` (update this line at every version change).
+V2 — see `specs/v2-target-architecture-simulated-live.md` (update this line at every version change).
 
 ## Mandatory rules
 - **Never create a framework-based service** (front end, NestJS, Mastra, or any service with an official scaffolding command such as `npm create …` or a framework CLI) file by file. Jean-Bryce creates them with that command. If one is missing, stop and give him the command.
@@ -22,7 +22,7 @@ V1 — see `specs/v1-mvp.md` (update this line at every version change).
 - **Never read, write or print `.env`** (it is also blocked in `.claude/settings.json`).
 - `.env.example` is the reference: read it to know which variables exist.
 - When you add, rename or remove a variable: update `.env.example` (placeholder + one-line comment), then tell Jean-Bryce exactly which line to add or change in `.env`.
-- Radio recordings: read from disk through `RADIO_DIR` in V0–V1, from the Garage `recordings` bucket from V2.
+- Radio recordings: read from disk through `RADIO_DIR` in V0–V1, from the Garage `recordings` bucket from V2 (`RADIO_DIR` is only mounted into `recordings-import`).
 
 ## Language
 - Code, identifiers, comments, specs and commit messages: English.

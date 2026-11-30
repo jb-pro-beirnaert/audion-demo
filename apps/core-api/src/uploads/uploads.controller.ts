@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import {
   BadRequestException,
@@ -12,24 +13,21 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { PrismaService } from '../prisma/prisma.service.js';
-import { ProcessingService } from '../processing/processing.service.js';
+import { DemoService } from '../demo/demo.service.js';
+import { AUDIO_EXTENSIONS } from '../recordings/recordings.service.js';
+import { Buckets, StorageService } from '../storage/storage.service.js';
 
-export const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
-
-// Read at import time: the interceptor options are static. Validated again at startup.
-const UPLOADS_DIR = process.env.UPLOADS_DIR ?? '/data/uploads';
-const INCOMING_DIR = join(UPLOADS_DIR, 'incoming');
+const INCOMING_DIR = join(tmpdir(), 'audion-uploads');
 
 @Controller('uploads')
 export class UploadsController {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly processing: ProcessingService,
+    private readonly storage: StorageService,
+    private readonly demo: DemoService,
   ) {}
 
-  /** Receives an audio file, stores it in the shared volume and starts processing it. */
+  /** Receives an audio file, stores it in the Garage `uploads` bucket and starts a session. */
   @Post()
   @UseInterceptors(
     FileInterceptor('file', {
@@ -50,26 +48,15 @@ export class UploadsController {
       throw new BadRequestException(`An audio file is required (${AUDIO_EXTENSIONS.join(', ')})`);
     }
     const name = Buffer.from(file.originalname, 'latin1').toString('utf8');
-    const session = await this.prisma.demoSession.create({
-      data: {
-        mode: 'upload',
-        station: (station ?? '').trim().toLowerCase() || 'upload',
-        sourceName: name,
-        audioPath: file.path,
-      },
-    });
-    const dir = join(UPLOADS_DIR, session.id);
-    const audioPath = join(dir, `audio${extname(file.originalname).toLowerCase()}`);
+    const sessionId = randomUUID();
+    const key = `${sessionId}/audio${extname(file.originalname).toLowerCase()}`;
     try {
-      await mkdir(dir, { recursive: true });
-      await rename(file.path, audioPath);
-    } catch (err) {
+      await this.storage.putFile(Buckets.uploads, key, file.path, file.mimetype || 'audio/mpeg');
+    } finally {
       await rm(file.path, { force: true });
-      await this.prisma.demoSession.delete({ where: { id: session.id } });
-      throw err;
     }
-    await this.prisma.demoSession.update({ where: { id: session.id }, data: { audioPath } });
-    this.processing.start(session.id);
-    return { id: session.id };
+    const st = (station ?? '').trim().toLowerCase() || 'upload';
+    await this.demo.startUpload(sessionId, name, st, key);
+    return { id: sessionId };
   }
 }

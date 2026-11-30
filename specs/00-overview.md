@@ -271,7 +271,7 @@ Minimum presentable: V3. Complete demo: V5. Ideal version to apply with: V6.
 
 - [x] NestJS ORM: Prisma, TypeORM or Drizzle? → **Prisma** (decided in V1)
 - [ ] Language models: a small fast model for detector and analyst, a stronger one for the counter-ad? Which ones?
-- [ ] Speech threshold for the music filter (3 s proposed), to confirm in V0
+- [x] Speech threshold for the music filter → **3 s per 30 s chunk** (V0, confirmed by the V2 music filter eval: 0/28 ads lost)
 - [ ] Blocking precision and recall thresholds in CI, to set after V1
 - [ ] MCP server: official MCP SDK or Mastra's built-in MCP server?
 - [ ] Google voices (Neural2 or WaveNet) and royalty-free background music

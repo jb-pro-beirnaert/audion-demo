@@ -1,99 +1,155 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, formatTime, type Ad, type Session, type WordTuple } from '../api'
+import { useEffect, useMemo, useState } from 'react'
+import { airedAt, clockNow, formatTime } from '../api'
 import { useI18n } from '../i18n'
+import { ChunkPlayer } from '../player'
+import { useLiveSession } from '../useLiveSession'
 import { AdList } from './AdList'
 import { Transcript } from './Transcript'
 
-const POLL_MS = 2000
+/** The player runs this far behind processing, so ads are highlighted as you hear them. */
+const PLAYBACK_DELAY_MS = 45_000
 
-/** One session: progress, player, transcript and ads, refreshed by polling (SSE in V2). */
+/** One session: stations, live player, transcript and ads, kept live over SSE. */
 export function SessionView({ id }: { id: string }) {
   const { t } = useI18n()
-  const [session, setSession] = useState<Session | null>(null)
-  const [words, setWords] = useState<WordTuple[]>([])
-  const [ads, setAds] = useState<Ad[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [currentMs, setCurrentMs] = useState(0)
+  const live = useLiveSession(id)
+  const { session, ingest, words, ads, chunks } = live
+  const [station, setStation] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [heardMs, setHeardMs] = useState<number | null>(null)
   const [follow, setFollow] = useState(true)
-  const audio = useRef<HTMLAudioElement>(null)
+  const [player] = useState(() => new ChunkPlayer())
+  const [playing, setPlaying] = useState(false)
 
+  const current = station ?? session?.stations[0]?.station ?? null
+
+  // Clock interpolation and playhead, 4 times per second.
   useEffect(() => {
-    let stop = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const tick = async () => {
-      try {
-        const [s, w, a] = await Promise.all([api.session(id), api.transcript(id), api.ads(id)])
-        if (stop) return
-        setSession(s)
-        setWords(w)
-        setAds(a)
-        setError(null)
-        if (s.status === 'done' || s.status === 'failed') return
-      } catch (e) {
-        if (!stop) setError((e as Error).message)
-      }
-      if (!stop) timer = setTimeout(tick, POLL_MS)
-    }
-    // The parent keys this component by session id: state starts empty for each session.
-    void tick()
-    return () => {
-      stop = true
-      clearTimeout(timer)
-    }
-  }, [id])
+    const timer = setInterval(() => {
+      setNow(Date.now())
+      setHeardMs(player.position())
+      setPlaying(player.playing)
+    }, 250)
+    return () => clearInterval(timer)
+  }, [player])
 
-  const seek = (ms: number) => {
-    const el = audio.current
-    if (!el) return
-    el.currentTime = ms / 1000
-    setCurrentMs(ms)
-    void el.play()
+  useEffect(() => () => player.clear(), [player])
+
+  // Feed the player with the selected station's chunks (signed URLs).
+  const playable = useMemo(
+    () =>
+      (current ? (chunks[current] ?? []) : []).flatMap((c) =>
+        c.url ? [{ index: c.index, startMs: c.startMs, endMs: c.endMs, last: c.last, url: c.url }] : [],
+      ),
+    [chunks, current],
+  )
+  useEffect(() => player.setChunks(playable), [player, playable])
+
+  const clockMs = clockNow(ingest?.clock ?? session?.clock, now)
+  const finished = session?.status === 'done' || session?.mode === 'upload'
+
+  const listenLive = () => void player.play(finished ? 0 : Math.max(0, clockMs - PLAYBACK_DELAY_MS))
+  const seek = (st: string, ms: number) => {
+    if (st !== current) {
+      player.clear()
+      setStation(st)
+      // Chunks of the new station are loaded by the effect above before the first tick.
+      setTimeout(() => void player.play(ms), 50)
+    } else {
+      void player.play(ms)
+    }
+  }
+  const switchStation = (st: string) => {
+    const pos = player.position()
+    player.clear()
+    setStation(st)
+    if (pos != null) setTimeout(() => void player.play(pos), 50)
   }
 
-  if (!session) return <section className="card">{error ? <p className="error">{error}</p> : <p className="muted">…</p>}</section>
+  const airedAtBase = useMemo(
+    () => Object.fromEntries((session?.stations ?? []).map((s) => [s.station, s.airedAtBase])),
+    [session],
+  )
 
-  const ratio = session.chunksTotal ? session.chunksDone / session.chunksTotal : 0
+  if (live.deleted) return <section className="card empty"><p className="muted">{t.sessionDeleted}</p></section>
+  if (!session)
+    return <section className="card">{live.error ? <p className="error">{live.error}</p> : <p className="muted">…</p>}</section>
+
+  const stationAds = ads.filter((a) => a.station === current)
+  const progress = (st: string) => {
+    const list = chunks[st] ?? []
+    const done = list.filter((c) => c.status !== 'pending').length
+    const total = ingest?.stations?.find((s) => s.station === st)?.chunks || session.stations.find((s) => s.station === st)?.chunksTotal || list.length
+    return { done, total, ratio: total ? done / total : 0 }
+  }
+  const heardClock = current && heardMs !== null ? airedAt(airedAtBase[current], heardMs) : null
+
   return (
     <section className="session">
       <header className="card session-head">
         <div>
           <h2 title={session.sourceName}>{session.sourceName}</h2>
           <p className="muted">
-            {session.station.toUpperCase()}
-            {session.durationMs ? ` · ${formatTime(session.durationMs)}` : ''}
+            {session.mode === 'recordings' ? `×${session.speed} · ` : ''}
+            {t.clock} {formatTime(clockMs)}
+            {ingest?.state === 'preparing' ? ` · ${t.preparing}` : ''}
             {session.estimatedCostUsd !== undefined && ` · ${t.cost} $${session.estimatedCostUsd.toFixed(4)}`}
           </p>
         </div>
         <span className={`pill ${session.status}`}>{t[`status_${session.status}`]}</span>
-        <div className="progress">
-          <div className="bar">
-            <div style={{ width: `${Math.round(ratio * 100)}%` }} />
-          </div>
-          <span className="muted">
-            {t.progress} {session.chunksDone}/{session.chunksTotal || '…'} {t.chunks}
-          </span>
-        </div>
         {session.error && <p className="error">{session.error}</p>}
-        <audio
-          ref={audio}
-          controls
-          preload="metadata"
-          src={api.audioUrl(id)}
-          onTimeUpdate={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
-          onSeeked={(e) => setCurrentMs(e.currentTarget.currentTime * 1000)}
-        />
+
+        <div className="station-tabs" role="tablist">
+          {session.stations.map((s) => {
+            const p = progress(s.station)
+            return (
+              <button key={s.station} role="tab" aria-selected={s.station === current} onClick={() => switchStation(s.station)}>
+                <strong>{s.station.toUpperCase()}</strong>
+                <span className="bar small">
+                  <span style={{ width: `${Math.round(p.ratio * 100)}%` }} />
+                </span>
+                <span className="muted">
+                  {p.done}/{p.total || '…'} · {ads.filter((a) => a.station === s.station).length} {t.adsShort}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="player">
+          {playing ? (
+            <button onClick={() => player.stop()}>■ {t.stop}</button>
+          ) : (
+            <button className="primary" onClick={listenLive}>
+              ▶ {finished ? t.listen : t.listenLive}
+            </button>
+          )}
+          <span className="mono">
+            {heardMs !== null ? `${formatTime(heardMs)}${heardClock ? ` · ${heardClock}` : ''}` : '—'}
+          </span>
+          {!finished && <span className="muted">{t.delayHint}</span>}
+        </div>
       </header>
 
       <div className="columns">
         <section className="card">
           <div className="card-title">
-            <h3>{t.transcript}</h3>
+            <h3>
+              {t.transcript} · {current?.toUpperCase()}
+            </h3>
             <label className="check">
               <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
               {t.followPlayback}
             </label>
           </div>
-          <Transcript words={words} ads={ads} currentMs={currentMs} follow={follow} onSeek={seek} />
+          <Transcript
+            words={current ? (words[current] ?? []) : []}
+            ads={stationAds}
+            chunks={current ? (chunks[current] ?? []) : []}
+            currentMs={heardMs}
+            follow={follow}
+            onSeek={(ms) => current && seek(current, ms)}
+          />
         </section>
         <section className="card">
           <div className="card-title">
@@ -101,7 +157,7 @@ export function SessionView({ id }: { id: string }) {
               {t.ads} <span className="count">{ads.length}</span>
             </h3>
           </div>
-          <AdList ads={ads} words={words} currentMs={currentMs} onSeek={seek} />
+          <AdList ads={ads} words={words} airedAtBase={airedAtBase} station={current ?? ''} currentMs={heardMs} onSeek={seek} />
         </section>
       </div>
     </section>

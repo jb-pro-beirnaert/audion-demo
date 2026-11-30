@@ -1,99 +1,173 @@
 import { randomUUID } from 'node:crypto';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Queue } from 'bullmq';
+import { continuity } from '../chunks/continuity.js';
 import { CostsService } from '../costs/costs.service.js';
+import { EventsService } from '../events/events.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { wordsToLines } from '../processing/timeline.js';
+import { DETECTION_TICK_QUEUE, type DetectionTickJob } from '../queue/queues.js';
 import { applyDetections } from './ad-rules.js';
 import type { DetectionCallback, DetectionRequest } from './detection.types.js';
 import { windowStart } from './window.js';
 
 /** A pass without callback after this long is considered lost. */
 const PASS_TIMEOUT_MS = 180_000;
-
-type StationRun = {
-  inFlight?: { passId: string; since: number; final: boolean };
-  /** New words arrived while a pass was in flight. */
-  pending: boolean;
-  transcriptionDone: boolean;
-};
+/** Batched passes (x50, x100, uploads): at most one every this long per station. */
+const BATCH_INTERVAL_MS = Number(process.env.DETECTION_BATCH_INTERVAL_MS ?? 5_000);
+/** Speeds from which passes are batched. */
+const BATCH_FROM_SPEED = 50;
+/** Largest value of a Postgres int column ("no upper bound" in queries). */
+const INT4_MAX = 2_147_483_647;
+/** Retry delay after a failed pass. */
+const RETRY_MS = 10_000;
 
 /**
- * Drives the detection passes of each session/station: at most one pass in flight,
- * a new pass as soon as new words arrived, a final pass once the transcription is complete.
- * In V1 this state lives in memory (no queue); sessions interrupted by a restart are failed.
+ * Drives the detection passes of each session/station, across the API and any number of
+ * workers: the state lives in detector_state and a pass is claimed atomically on that row.
+ * - at most one pass in flight per station;
+ * - a pass only reads the continuous transcript (no hole left by a chunk still in progress);
+ * - when the transcript is complete, a final pass closes the station.
  */
 @Injectable()
 export class DetectionService {
   private readonly logger = new Logger(DetectionService.name);
-  private readonly runs = new Map<string, StationRun>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly costs: CostsService,
     private readonly config: ConfigService,
+    private readonly events: EventsService,
+    @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue<DetectionTickJob>,
   ) {}
 
-  private run(sessionId: string, station: string): StationRun {
-    const key = `${sessionId}/${station}`;
-    let r = this.runs.get(key);
-    if (!r) {
-      r = { pending: false, transcriptionDone: false };
-      this.runs.set(key, r);
-    }
-    return r;
+  /** Called once a chunk is transcribed, ignored (music) or failed, by any process. */
+  async onChunkDone(sessionId: string, station: string) {
+    const chunks = await this.prisma.audioChunk.findMany({
+      where: { sessionId, station },
+      select: { index: true, startMs: true, endMs: true, status: true, last: true },
+    });
+    const c = continuity(chunks.map((k) => ({ ...k, done: k.status !== 'pending' })));
+    await this.prisma.detectorState.upsert({
+      where: { sessionId_station: { sessionId, station } },
+      create: { sessionId, station },
+      update: {},
+    });
+    // Monotonic update, safe when several workers finish chunks at the same time.
+    await this.prisma.$executeRaw`
+      UPDATE detector_state
+      SET "continuousMs" = GREATEST("continuousMs", ${c.continuousMs}),
+          "transcriptionDone" = "transcriptionDone" OR ${c.transcriptionDone}
+      WHERE "sessionId" = ${sessionId}::uuid AND station = ${station}`;
+    await this.requestPass(sessionId, station);
   }
 
-  /** Called after every transcribed chunk. */
-  async onNewWords(sessionId: string, station: string) {
-    const r = this.run(sessionId, station);
-    if (r.inFlight && Date.now() - r.inFlight.since < PASS_TIMEOUT_MS) {
-      r.pending = true;
-      return;
-    }
-    await this.startPass(sessionId, station);
-  }
-
-  /** Called once every chunk is transcribed: triggers the final pass. */
-  async onTranscriptionDone(sessionId: string, station: string) {
-    this.run(sessionId, station).transcriptionDone = true;
-    await this.onNewWords(sessionId, station);
-  }
-
-  private async startPass(sessionId: string, station: string) {
-    const r = this.run(sessionId, station);
-    r.pending = false;
-    const final = r.transcriptionDone;
-
+  /** Starts a pass if there is new transcript and none is in flight (or schedules one). */
+  async requestPass(sessionId: string, station: string) {
     const state = await this.prisma.detectorState.findUnique({
       where: { sessionId_station: { sessionId, station } },
     });
-    const settledMs = state?.settledMs ?? 0;
+    if (!state || state.finished) return;
+    const hasWork = state.continuousMs > state.lastWindowEndMs || state.transcriptionDone;
+    if (!hasWork) return;
+
+    const interval = await this.minIntervalMs(sessionId);
+    const now = Date.now();
+    const passId = randomUUID();
+    const claimed = await this.prisma.detectorState.updateMany({
+      where: {
+        sessionId,
+        station,
+        finished: false,
+        OR: [{ inFlightPassId: null }, { inFlightSince: { lt: new Date(now - PASS_TIMEOUT_MS) } }],
+        AND: [
+          {
+            OR: [
+              { lastPassStartedAt: null },
+              { lastPassStartedAt: { lte: new Date(now - interval) } },
+            ],
+          },
+        ],
+      },
+      data: { inFlightPassId: passId, inFlightSince: new Date(now), lastPassStartedAt: new Date(now) },
+    });
+    if (claimed.count === 1) {
+      try {
+        await this.startPass(sessionId, station, passId);
+      } catch (err) {
+        // Never leave a claimed pass behind: release it and retry later.
+        this.logger.error(`Detection pass ${passId} not started: ${(err as Error).message}`);
+        await this.releasePass(sessionId, station, passId, { lastWindowEndMs: 0 });
+        await this.scheduleTick(sessionId, station, RETRY_MS);
+      }
+      return;
+    }
+    // Not claimed. A pass in flight chains the next one from its callback; otherwise the
+    // batching interval blocked it: try again when it elapses.
+    const inFlight =
+      state.inFlightPassId && state.inFlightSince && now - state.inFlightSince.getTime() < PASS_TIMEOUT_MS;
+    if (!inFlight) {
+      const since = state.lastPassStartedAt ? now - state.lastPassStartedAt.getTime() : interval;
+      await this.scheduleTick(sessionId, station, Math.max(100, interval - since));
+    }
+  }
+
+  private async scheduleTick(sessionId: string, station: string, delay: number) {
+    await this.ticks.add(
+      'tick',
+      { sessionId, station },
+      { delay, jobId: `tick:${sessionId}:${station}`, removeOnComplete: true, removeOnFail: true },
+    );
+  }
+
+  private async minIntervalMs(sessionId: string) {
+    const s = await this.prisma.demoSession.findUnique({
+      where: { id: sessionId },
+      select: { mode: true, speed: true },
+    });
+    if (!s) return 0;
+    return s.mode === 'upload' || s.speed >= BATCH_FROM_SPEED ? BATCH_INTERVAL_MS : 0;
+  }
+
+  private async releasePass(sessionId: string, station: string, passId: string, data = {}) {
+    await this.prisma.detectorState.updateMany({
+      where: { sessionId, station, inFlightPassId: passId },
+      data: { inFlightPassId: null, inFlightSince: null, ...data },
+    });
+  }
+
+  private async startPass(sessionId: string, station: string, passId: string) {
+    const state = await this.prisma.detectorState.findUniqueOrThrow({
+      where: { sessionId_station: { sessionId, station } },
+    });
+    const final = state.transcriptionDone;
+    const coveredMs = final ? INT4_MAX : state.continuousMs;
+    const last = await this.prisma.transcriptWord.findFirst({
+      where: { sessionId, station, startMs: { lt: coveredMs } },
+      orderBy: { endMs: 'desc' },
+    });
+    if (!last) {
+      await this.releasePass(sessionId, station, passId, { lastWindowEndMs: state.continuousMs });
+      if (final) await this.finishStation(sessionId, station);
+      return;
+    }
     const firstOpen = await this.prisma.ad.findFirst({
       where: { sessionId, station, status: 'open' },
       orderBy: { startMs: 'asc' },
     });
-    const last = await this.prisma.transcriptWord.findFirst({
-      where: { sessionId, station },
-      orderBy: { endMs: 'desc' },
-    });
-    if (!last) {
-      if (final) await this.finishSession(sessionId, station);
-      return;
-    }
     const windowEndMs = last.endMs;
     const windowStartMs = windowStart({
-      settledMs,
+      settledMs: state.settledMs,
       firstOpenAdStartMs: firstOpen?.startMs ?? null,
       windowEndMs,
     });
     const words = await this.prisma.transcriptWord.findMany({
-      where: { sessionId, station, startMs: { gte: windowStartMs } },
+      where: { sessionId, station, startMs: { gte: windowStartMs, lt: coveredMs } },
       orderBy: { startMs: 'asc' },
       select: { word: true, startMs: true, endMs: true },
     });
-
-    const passId = randomUUID();
     const request: DetectionRequest = {
       passId,
       sessionId,
@@ -103,13 +177,16 @@ export class DetectionService {
       final,
       lines: wordsToLines(words).map((l) => ({ startMs: l.startMs, text: l.text })),
     };
-    r.inFlight = { passId, since: Date.now(), final };
+    await this.prisma.detectorState.update({
+      where: { sessionId_station: { sessionId, station } },
+      data: { lastWindowEndMs: state.continuousMs },
+    });
     try {
       await this.startWorkflow(request);
     } catch (err) {
-      r.inFlight = undefined;
       this.logger.error(`Detection pass not started: ${(err as Error).message}`);
-      if (final) await this.failSession(sessionId, `Detection unavailable: ${(err as Error).message}`);
+      await this.releasePass(sessionId, station, passId, { lastWindowEndMs: 0 });
+      await this.scheduleTick(sessionId, station, RETRY_MS);
     }
   }
 
@@ -131,27 +208,30 @@ export class DetectionService {
 
   /** Callback from the workflow: applies the ad update rules, then chains the next pass. */
   async handleCallback(cb: DetectionCallback) {
-    const r = this.run(cb.sessionId, cb.station);
-    if (r.inFlight?.passId === cb.passId) r.inFlight = undefined;
-
+    const state = await this.prisma.detectorState.findUnique({
+      where: { sessionId_station: { sessionId: cb.sessionId, station: cb.station } },
+    });
+    if (!state || state.inFlightPassId !== cb.passId) {
+      // Session reset, or a pass that timed out and was replaced.
+      this.logger.warn(`Ignoring callback of stale pass ${cb.passId}`);
+      return;
+    }
     if (cb.result) {
       await this.applyResult(cb, cb.result);
+      await this.releasePass(cb.sessionId, cb.station, cb.passId);
+      if (cb.final) await this.finishStation(cb.sessionId, cb.station);
+      else await this.requestPass(cb.sessionId, cb.station);
     } else {
       this.logger.error(`Detection pass ${cb.passId} failed: ${cb.error ?? 'unknown error'}`);
-    }
-
-    if (r.inFlight) return; // a newer pass is already running
-    if (r.pending || (r.transcriptionDone && !cb.final)) {
-      await this.startPass(cb.sessionId, cb.station);
-    } else if (cb.final) {
-      if (cb.result) await this.finishSession(cb.sessionId, cb.station);
-      else await this.failSession(cb.sessionId, `Final detection pass failed: ${cb.error ?? ''}`);
+      // Make the same window eligible again, after a short delay.
+      await this.releasePass(cb.sessionId, cb.station, cb.passId, { lastWindowEndMs: 0 });
+      await this.scheduleTick(cb.sessionId, cb.station, RETRY_MS);
     }
   }
 
   private async applyResult(cb: DetectionCallback, result: NonNullable<DetectionCallback['result']>) {
     const { sessionId, station } = cb;
-    await this.prisma.$transaction(async (tx) => {
+    const touched = await this.prisma.$transaction(async (tx) => {
       const state = await tx.detectorState.findUnique({
         where: { sessionId_station: { sessionId, station } },
       });
@@ -171,22 +251,26 @@ export class DetectionService {
         windowEndMs: cb.windowEndMs,
         settledMs: state?.settledMs ?? 0,
       });
+      const ads = [];
       for (const c of changes) {
         const data = { ...c.data, langfuseTraceId: result.traceId ?? null };
-        if (c.kind === 'create') await tx.ad.create({ data: { ...data, sessionId, station } });
-        else await tx.ad.update({ where: { id: c.id }, data });
+        ads.push(
+          c.kind === 'create'
+            ? await tx.ad.create({ data: { ...data, sessionId, station } })
+            : await tx.ad.update({ where: { id: c.id }, data }),
+        );
       }
       // The settled point only moves forward and never past the transcript.
-      const settledMs = Math.max(
-        state?.settledMs ?? 0,
-        Math.min(result.settledMs, cb.windowEndMs),
-      );
-      await tx.detectorState.upsert({
+      const settledMs = Math.max(state?.settledMs ?? 0, Math.min(result.settledMs, cb.windowEndMs));
+      await tx.detectorState.update({
         where: { sessionId_station: { sessionId, station } },
-        create: { sessionId, station, settledMs, lastPassAt: new Date() },
-        update: { settledMs, lastPassAt: new Date() },
+        data: { settledMs, lastPassAt: new Date() },
       });
+      return ads;
     });
+    for (const ad of touched) {
+      this.events.emit(ad.status === 'open' ? 'ad.opened' : 'ad.closed', sessionId, ad);
+    }
     await this.costs.recordDetection(
       sessionId,
       result.usage.model,
@@ -195,21 +279,27 @@ export class DetectionService {
     );
   }
 
-  /** End of audio: an ad still open is cut by the end of the file. */
-  private async finishSession(sessionId: string, station: string) {
-    await this.prisma.ad.updateMany({
-      where: { sessionId, station, status: 'open' },
-      data: { status: 'closed' },
+  /** End of a station's audio: an ad still open is cut by the end; the session ends with its last station. */
+  async finishStation(sessionId: string, station: string) {
+    const open = await this.prisma.ad.findMany({ where: { sessionId, station, status: 'open' } });
+    for (const ad of open) {
+      const closed = await this.prisma.ad.update({ where: { id: ad.id }, data: { status: 'closed' } });
+      this.events.emit('ad.closed', sessionId, closed);
+    }
+    await this.prisma.detectorState.update({
+      where: { sessionId_station: { sessionId, station } },
+      data: { finished: true, inFlightPassId: null, inFlightSince: null },
     });
-    await this.prisma.demoSession.update({ where: { id: sessionId }, data: { status: 'done' } });
-    this.runs.delete(`${sessionId}/${station}`);
-    this.logger.log(`Session ${sessionId} done`);
-  }
-
-  private async failSession(sessionId: string, error: string) {
-    await this.prisma.demoSession.update({
-      where: { id: sessionId },
-      data: { status: 'failed', error },
-    });
+    await this.prisma.sessionStation.updateMany({ where: { sessionId, station }, data: { done: true } });
+    const remaining = await this.prisma.sessionStation.count({ where: { sessionId, done: false } });
+    if (remaining === 0) {
+      const session = await this.prisma.demoSession.update({
+        where: { id: sessionId },
+        data: { status: 'done' },
+        include: { stations: true },
+      });
+      this.events.emit('demo.state', sessionId, { session });
+      this.logger.log(`Session ${sessionId} done`);
+    }
   }
 }

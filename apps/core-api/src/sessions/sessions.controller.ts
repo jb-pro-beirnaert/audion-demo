@@ -1,5 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import { Controller, Get, Param, ParseIntPipe, ParseUUIDPipe, Query } from '@nestjs/common';
 import { SessionsService } from './sessions.service.js';
 
 @Controller('sessions')
@@ -16,9 +15,10 @@ export class SessionsController {
     return this.sessions.get(id);
   }
 
+  /** ?station=nrj → [[word, startMs, endMs]…]; without station → { nrj: […], rtl: […] }. */
   @Get(':id/transcript')
-  transcript(@Param('id', ParseUUIDPipe) id: string) {
-    return this.sessions.transcript(id);
+  transcript(@Param('id', ParseUUIDPipe) id: string, @Query('station') station?: string) {
+    return this.sessions.transcript(id, station);
   }
 
   @Get(':id/ads')
@@ -26,9 +26,18 @@ export class SessionsController {
     return this.sessions.ads(id);
   }
 
-  /** Serves the session's audio file, with HTTP range support for seeking. */
-  @Get(':id/audio')
-  async audio(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    res.sendFile(await this.sessions.audioPath(id), { acceptRanges: true });
+  /** Chunks of a station with signed Garage URLs (playback). */
+  @Get(':id/stations/:station/chunks')
+  chunks(@Param('id', ParseUUIDPipe) id: string, @Param('station') station: string) {
+    return this.sessions.chunks(id, station);
+  }
+
+  @Get(':id/stations/:station/chunks/:index/url')
+  chunkUrl(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('station') station: string,
+    @Param('index', ParseIntPipe) index: number,
+  ) {
+    return this.sessions.chunkUrl(id, station, index);
   }
 }

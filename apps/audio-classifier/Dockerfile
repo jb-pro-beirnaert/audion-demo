@@ -1,6 +1,7 @@
 # Audio classifier — music / speech segmentation with inaSpeechSegmenter.
 # Runs in Docker to get a TensorFlow-compatible Python (the host has 3.15).
-# V0: batch command only (see classify.py). V2 adds the POST /classify API.
+# V2: HTTP API (server.py, default command). V0 batch command still available:
+#   docker compose run --rm --entrypoint python audio-classifier /app/classify.py <path>
 FROM python:3.12-slim
 
 RUN apt-get update \
@@ -18,6 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 # Download the model weights at build time so runs work offline.
 RUN python -c "from inaSpeechSegmenter import Segmenter; Segmenter(detect_gender=False)"
 
-COPY classify.py .
+COPY classify.py server.py eval_music_filter.py ./
 
-ENTRYPOINT ["python", "/app/classify.py"]
+EXPOSE 8000
+CMD ["python", "/app/server.py"]

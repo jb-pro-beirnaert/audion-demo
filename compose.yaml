@@ -1,14 +1,24 @@
 # Audion demo — all containers. Start with `docker compose up` from the repo root.
 # Variables are read from .env at the repository root (see .env.example).
 #
-# V1 runs in dev mode: each app's sources are mounted and hot-reloaded.
-# node_modules live in a named volume per app (Linux binaries, never the host's macOS ones)
-# and are refreshed by `npm install` at container start.
+# Dev mode: each Node app's sources are mounted and hot-reloaded. node_modules live in a
+# named volume per app (Linux binaries, never the host's macOS ones) and are refreshed by
+# `npm install` at container start. Build outputs (dist) stay inside each container.
 #
-#   web        http://localhost:5173   (front end)
-#   core-api   http://localhost:3000   (NestJS)
-#   agents     http://localhost:4111   (Mastra server + Studio)
-#   postgres   localhost:5432          (bound to 127.0.0.1, for the Prisma CLI from the host)
+#   web            http://localhost:5173   (front end)
+#   core-api       http://localhost:3000   (NestJS API; the BullMQ worker runs in `worker`)
+#   agents         http://localhost:4111   (Mastra server + Studio)
+#   garage (S3)    http://localhost:3900   (signed URLs opened by the browser)
+#   ingest         internal :8080          (control API, called by core-api)
+#   classifier     internal :8000          (POST /classify)
+#   postgres       localhost:5432          (bound to 127.0.0.1, for the Prisma CLI from the host)
+#   redis          localhost:6379          (bound to 127.0.0.1)
+#
+# Two workers:      docker compose up --scale worker=2
+# Garage web UI:    docker compose --profile tools up   → http://localhost:3909
+#
+# Garage credentials below are local dev defaults (single node, never exposed beyond
+# localhost); override them in .env.
 
 x-node-dev: &node-dev
   image: node:24-bookworm-slim
@@ -16,6 +26,20 @@ x-node-dev: &node-dev
     - path: .env
       required: false
   restart: unless-stopped
+
+x-s3: &s3-env
+  S3_ENDPOINT: http://garage:3900
+  S3_REGION: garage
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-GK36cf75d2c6232b650f2457a7}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-862034a7653a1a4c97fcf189a020a43d8c6aae17ac9594cc13caa3a12a83fed1}
+
+x-core-api-env: &core-api-env
+  <<: *s3-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-audion}:${POSTGRES_PASSWORD:-audion}@postgres:5432/${POSTGRES_DB:-audion}
+  REDIS_URL: redis://redis:6379
+  AGENTS_URL: http://agents:4111
+  INGEST_URL: http://ingest:8080
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:3900}
 
 services:
   postgres:
@@ -35,6 +59,106 @@ services:
       retries: 30
     restart: unless-stopped
 
+  redis:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  garage:
+    image: dxflrs/garage:v2.1.0
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-9f2cfa0b82c1cdf66fcf983185fa557c5693b5dd5489529c617b6e6d0a6dc618}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-ba71ea2832266a409bd4de86710753cb}
+    ports:
+      - "127.0.0.1:3900:3900"
+    volumes:
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    restart: unless-stopped
+
+  # One-shot: layout, access key, buckets (recordings, chunks, uploads, spots). Idempotent.
+  garage-init:
+    build:
+      context: ./infra/garage
+      dockerfile: Dockerfile.init
+    environment:
+      <<: *s3-env
+      GARAGE_ADMIN_URL: http://garage:3903
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-ba71ea2832266a409bd4de86710753cb}
+    depends_on:
+      - garage
+    restart: "no"
+
+  # One-shot: copies new files of RADIO_DIR into the `recordings` bucket (skips files already there).
+  recordings-import:
+    build: ./apps/ingest
+    image: audion/ingest
+    command: ["import"]
+    environment:
+      <<: *s3-env
+      RADIO_DIR: /radio
+    volumes:
+      - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
+    depends_on:
+      garage-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  audio-classifier:
+    build: ./apps/audio-classifier
+    image: audion/audio-classifier
+    environment:
+      CLASSIFIER_WORKERS: ${CLASSIFIER_WORKERS:-2}
+      CACHE_DIR: /cache
+    volumes:
+      - classifier-cache:/cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 20s
+    restart: unless-stopped
+
+  # Batch commands (V0 classification, V2 music filter eval), e.g.
+  #   docker compose run --rm audio-classifier-batch /app/eval_music_filter.py
+  #   docker compose run --rm audio-classifier-batch /app/classify.py <date>/nrj
+  audio-classifier-batch:
+    image: audion/audio-classifier
+    build: ./apps/audio-classifier
+    profiles: ["batch"]
+    entrypoint: ["python"]
+    volumes:
+      - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
+      - ./evals/dataset:/dataset:ro
+      - ./poc/output/classifier:/out
+
+  ingest:
+    image: audion/ingest
+    build: ./apps/ingest
+    command: ["serve"]
+    environment:
+      <<: *s3-env
+      CORE_API_URL: http://core-api:3000
+      CLASSIFIER_URL: http://audio-classifier:8000
+      SPEECH_THRESHOLD_S: ${SPEECH_THRESHOLD_S:-3}
+    depends_on:
+      garage-init:
+        condition: service_completed_successfully
+      audio-classifier:
+        condition: service_healthy
+    restart: unless-stopped
+
   core-api:
     <<: *node-dev
     image: audion/core-api-dev
@@ -44,20 +168,43 @@ services:
     working_dir: /app
     command: sh -c "npm install --no-audit --no-fund && npx prisma migrate deploy && npx prisma generate && npm run start:dev"
     environment:
+      <<: *core-api-env
       PORT: "3000"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-audion}:${POSTGRES_PASSWORD:-audion}@postgres:5432/${POSTGRES_DB:-audion}
-      RADIO_DIR: /radio
-      UPLOADS_DIR: /data/uploads
-      AGENTS_URL: http://agents:4111
     ports:
       - "3000:3000"
     volumes:
       - ./apps/core-api:/app
       - core-api-node-modules:/app/node_modules
-      - uploads:/data/uploads
-      - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
+      - /app/dist
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
+
+  # BullMQ worker: same code and image as core-api, second entry point (src/worker.ts).
+  # Waits for core-api, which installs node_modules and generates the Prisma client.
+  worker:
+    <<: *node-dev
+    image: audion/core-api-dev
+    working_dir: /app
+    command: sh -c "npx nest start --watch --entryFile worker"
+    environment:
+      <<: *core-api-env
+    volumes:
+      - ./apps/core-api:/app
+      - core-api-node-modules:/app/node_modules
+      - /app/dist
+    depends_on:
+      core-api:
         condition: service_healthy
 
   agents:
@@ -92,20 +239,28 @@ services:
     depends_on:
       - core-api
 
-  # V0: batch command only, not a long-running service.
-  #   docker compose run --rm audio-classifier <date>/nrj [--threshold-s 3]
-  # Paths are relative to RADIO_DIR (mounted read-only at /radio).
-  # Results land in poc/output/classifier/ (git-ignored).
-  audio-classifier:
-    build: ./apps/audio-classifier
-    profiles: ["batch"]
+  # Optional dev tool (community Garage web UI): docker compose --profile tools up
+  garage-ui:
+    image: khairul169/garage-webui:1.1.0
+    profiles: ["tools"]
+    environment:
+      API_BASE_URL: http://garage:3903
+      S3_ENDPOINT_URL: http://garage:3900
+      S3_REGION: garage
+      API_ADMIN_KEY: ${GARAGE_ADMIN_TOKEN:-ba71ea2832266a409bd4de86710753cb}
     volumes:
-      - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
-      - ./poc/output/classifier:/out
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+    ports:
+      - "127.0.0.1:3909:3909"
+    depends_on:
+      - garage
 
 volumes:
   postgres-data:
-  uploads:
+  redis-data:
+  garage-meta:
+  garage-data:
+  classifier-cache:
   mastra-data:
   core-api-node-modules:
   agents-node-modules:

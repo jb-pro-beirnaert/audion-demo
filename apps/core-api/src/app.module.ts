@@ -1,27 +1,46 @@
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { validateEnv } from './config/env.js';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ChunksModule } from './chunks/chunks.module.js';
+import { redisConnection, validateEnv } from './config/env.js';
 import { CostsModule } from './costs/costs.module.js';
+import { DemoModule } from './demo/demo.module.js';
 import { DetectionModule } from './detection/detection.module.js';
+import { EventsModule } from './events/events.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
-import { ProcessingModule } from './processing/processing.module.js';
 import { RecordingsModule } from './recordings/recordings.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
-import { TranscriptionModule } from './transcription/transcription.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
+import { HealthController } from './health/health.controller.js';
 
+/** Modules shared by the API (main.ts) and the worker (worker.ts). */
+export const sharedImports = [
+  // Inside Docker, Compose sets the variables; outside, the repository root .env is read.
+  ConfigModule.forRoot({ isGlobal: true, envFilePath: '../../.env', validate: validateEnv }),
+  BullModule.forRootAsync({
+    inject: [ConfigService],
+    useFactory: (config: ConfigService) => ({
+      connection: redisConnection(config.getOrThrow<string>('REDIS_URL')),
+    }),
+  }),
+  PrismaModule,
+  StorageModule,
+  EventsModule,
+  CostsModule,
+];
+
+/** HTTP API: no queue processor here (they run in the worker). */
 @Module({
   imports: [
-    // Inside Docker, Compose sets the variables; outside, the repository root .env is read.
-    ConfigModule.forRoot({ isGlobal: true, envFilePath: '../../.env', validate: validateEnv }),
-    PrismaModule,
+    ...sharedImports,
     SessionsModule,
     UploadsModule,
     RecordingsModule,
-    ProcessingModule,
-    TranscriptionModule,
     DetectionModule,
-    CostsModule,
+    ChunksModule,
+    DemoModule,
   ],
+  controllers: [HealthController],
 })
 export class AppModule {}

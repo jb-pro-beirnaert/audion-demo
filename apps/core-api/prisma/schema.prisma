@@ -1,4 +1,4 @@
-// Audion demo — core database (V1 tables only; see specs/00-overview.md § 6).
+// Audion demo — core database (V1–V2 tables; see specs/00-overview.md § 6).
 // Only core-api writes to this database.
 
 generator client {
@@ -15,12 +15,30 @@ datasource db {
 enum SessionMode {
   upload
   recordings
+  /// Live radio streams (implemented in V6).
+  live
 }
 
 enum SessionStatus {
   pending
   processing
+  paused
   done
+  failed
+}
+
+enum ChunkType {
+  speech
+  music
+  /// Ingest could not cut, classify or upload it (reported, never silently lost).
+  failed
+}
+
+enum ChunkStatus {
+  pending
+  transcribed
+  /// Music: not transcribed.
+  ignored
   failed
 }
 
@@ -29,29 +47,113 @@ enum AdStatus {
   closed
 }
 
-/// One processed audio source. In V1 a session holds a single file of a single station.
+/// One demo session: 1 to 4 stations read by Ingest (recordings or uploaded file).
 model DemoSession {
   id          String        @id @default(uuid()) @db.Uuid
   mode        SessionMode
-  station     String
-  /// Name shown in the UI (uploaded file name or recording path).
+  /// Name shown in the UI (uploaded file name or recordings collection).
   sourceName  String
-  /// Absolute path of the audio file inside the core-api container.
-  audioPath   String
-  durationMs  Int?
+  speed       Float         @default(1)
   status      SessionStatus @default(pending)
-  chunksTotal Int           @default(0)
-  chunksDone  Int           @default(0)
+  /// Last clock snapshot reported by Ingest: { positionMs, speed, paused, atUnixMs }.
+  clock       Json?
   error       String?
+  startedAt   DateTime?
+  /// Live mode stops on its own at this time (V6).
+  plannedEndAt DateTime?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
+  stations      SessionStation[]
+  chunks        AudioChunk[]
   words         TranscriptWord[]
   detectorState DetectorState[]
   ads           Ad[]
   costEvents    CostEvent[]
 
   @@map("demo_sessions")
+}
+
+/// A station inside a session, with the source it is read from.
+model SessionStation {
+  sessionId  String      @db.Uuid
+  station    String
+  bucket     String
+  keys       String[]
+  /// Wall-clock time of position 0 (recordings: parsed from the first file name).
+  airedAtBase DateTime?
+  /// Set when the last chunk has been received.
+  chunksTotal Int?
+  done       Boolean     @default(false)
+  session    DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, station])
+  @@map("session_stations")
+}
+
+/// Radio stations known to the demo (stream URL used by the live mode, V6).
+model Station {
+  name      String  @id
+  label     String
+  streamUrl String?
+
+  @@map("stations")
+}
+
+/// A recording of the Garage `recordings` bucket (key `<date>/<station>/<file>.mp3`).
+model RecordingFile {
+  key        String    @id
+  /// Date folder, or the first folder for other layouts (e.g. "excerpts").
+  collection String
+  station    String
+  file       String
+  date       String?
+  recordedAt DateTime?
+  sizeBytes  BigInt
+  syncedAt   DateTime  @default(now())
+
+  @@index([collection, station])
+  @@map("recording_files")
+}
+
+/// A 30 s chunk cut by Ingest (2 s overlap); times are absolute positions in the station audio.
+model AudioChunk {
+  id        BigInt      @id @default(autoincrement())
+  sessionId String      @db.Uuid
+  station   String
+  index     Int
+  startMs   Int
+  endMs     Int
+  /// Key in the Garage `chunks` bucket (null when Ingest failed).
+  key       String?
+  type      ChunkType
+  speechS   Float?
+  musicS    Float?
+  status    ChunkStatus @default(pending)
+  last      Boolean     @default(false)
+  audioHash String?
+  fromCache Boolean     @default(false)
+  error     String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  session   DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, station, index])
+  @@map("chunks")
+}
+
+/// Transcriptions by audio hash: replaying a session makes no transcription call.
+model TranscriptionCache {
+  audioHash    String
+  provider     String
+  model        String
+  /// [{ word, startMs, endMs }] relative to the chunk start.
+  words        Json
+  audioSeconds Float
+  createdAt    DateTime @default(now())
+
+  @@id([audioHash, provider])
+  @@map("transcription_cache")
 }
 
 /// Every transcribed word, in absolute time (ms from the start of the session's audio).
@@ -70,12 +172,23 @@ model TranscriptWord {
 }
 
 /// Detector progress per session and station: everything before settledMs is final.
+/// Shared by the API and the workers: passes are claimed atomically on this row.
 model DetectorState {
-  sessionId  String      @db.Uuid
-  station    String
-  settledMs  Int         @default(0)
-  lastPassAt DateTime?
-  session    DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId         String      @db.Uuid
+  station           String
+  settledMs         Int         @default(0)
+  lastPassAt        DateTime?
+  /// End of the continuous transcript: every chunk before it is transcribed or ignored.
+  continuousMs      Int         @default(0)
+  /// Every chunk of the station is done (the last one included).
+  transcriptionDone Boolean     @default(false)
+  inFlightPassId    String?
+  inFlightSince     DateTime?
+  lastPassStartedAt DateTime?
+  /// End of the transcript covered by the last pass.
+  lastWindowEndMs   Int         @default(0)
+  finished          Boolean     @default(false)
+  session           DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@id([sessionId, station])
   @@map("detector_state")
@@ -106,7 +219,7 @@ model Ad {
 model CostEvent {
   id               BigInt       @id @default(autoincrement())
   sessionId        String?      @db.Uuid
-  /// transcription | detection
+  /// transcription | detection (later: analysis, counter_ad, tts, chat)
   service          String
   provider         String
   model            String
