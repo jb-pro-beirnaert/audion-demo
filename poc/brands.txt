@@ -1,0 +1,28 @@
+# Brand list passed to Voxtral (context_bias) in V0. Built from the test-set brands + station names.
+NRJ
+RTL
+Skyrock
+Lidl
+Bouygues Telecom
+Cdiscount
+Engie
+Lego
+E.Leclerc
+FDJ
+Calicéo
+Valente Securystar
+Nicolas
+KPop Demon Hunters Golden World Tour
+La Boutique du Coiffeur
+Révélation
+Stellantis
+ChatGPT
+Nocibé
+Intermarché
+Arcom
+Orange
+Téléthon
+Centrakor
+Jul
+Boulanger
+SFR

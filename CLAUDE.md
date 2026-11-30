@@ -8,7 +8,8 @@ The project spec lives in `specs/`. Read `specs/00-overview.md`, then the curren
 V0 — see `specs/v0-feasibility.md` (update this line at every version change).
 
 ## Mandatory rules
-- **Never create a service** (front end, NestJS, Mastra, Go, Python, MCP server) file by file. Jean-Bryce creates them with the tool's official command. If a service is missing, stop and give him the command.
+- **Never create a framework-based service** (front end, NestJS, Mastra, or any service with an official scaffolding command such as `npm create …` or a framework CLI) file by file. Jean-Bryce creates them with that command. If one is missing, stop and give him the command.
+- **Exception**: a service with no framework and no known scaffolding command (plain Go, plain Python, plain TypeScript scripts, Dockerfile-only service) can be initialized by Claude Code itself, with the language's basic tooling when it exists (`go mod init`, `npm init`, `uv init`…). See `specs/00-overview.md` § 2.
 - For a NestJS module, controller or service, a major dependency or a migration: give the CLI command (`nest g …`, `npm install …`, the ORM's command) instead of hand-writing generated files.
 - Implement **only the current version**. An interface for later is fine; its implementation is not.
 - Any decision not covered by the spec is submitted to Jean-Bryce before coding it.

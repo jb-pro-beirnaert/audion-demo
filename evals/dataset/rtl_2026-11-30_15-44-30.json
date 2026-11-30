@@ -1,0 +1,48 @@
+{
+  "audioFile": "excerpts/rtl_2026-11-30_15-44-30.mp3",
+  "station": "rtl",
+  "durationMs": 510000,
+  "ads": [
+    {
+      "startMs": 58000,
+      "endMs": 79000,
+      "brand": "ChatGPT",
+      "sector": "other",
+      "type": "host_read"
+    },
+    {
+      "startMs": 82000,
+      "endMs": 96000,
+      "brand": "Nocibé",
+      "sector": "beauty_fashion",
+      "type": "spot"
+    },
+    {
+      "startMs": 96000,
+      "endMs": 126000,
+      "brand": "Intermarché",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 126000,
+      "endMs": 146000,
+      "brand": "FDJ",
+      "sector": "gambling",
+      "type": "spot"
+    },
+    {
+      "startMs": 146000,
+      "endMs": 167000,
+      "brand": "Arcom",
+      "sector": "public_service",
+      "type": "spot"
+    }
+  ],
+  "musicZones": [
+    {
+      "startMs": 78000,
+      "endMs": 82000
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "audioFile": "excerpts/nrj_2026-11-30_15-12-30.mp3",
+  "station": "nrj",
+  "durationMs": 510000,
+  "ads": [
+    {
+      "startMs": 76000,
+      "endMs": 106000,
+      "brand": "Lidl",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 106000,
+      "endMs": 135000,
+      "brand": "Bouygues Telecom",
+      "sector": "telecom",
+      "type": "spot"
+    },
+    {
+      "startMs": 135000,
+      "endMs": 155000,
+      "brand": "Cdiscount",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 155000,
+      "endMs": 185000,
+      "brand": "Engie",
+      "sector": "energy",
+      "type": "spot"
+    },
+    {
+      "startMs": 185000,
+      "endMs": 206000,
+      "brand": "Lego",
+      "sector": "other",
+      "type": "spot"
+    },
+    {
+      "startMs": 206000,
+      "endMs": 235000,
+      "brand": "E.Leclerc",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 235000,
+      "endMs": 257000,
+      "brand": "FDJ",
+      "sector": "gambling",
+      "type": "spot"
+    },
+    {
+      "startMs": 262000,
+      "endMs": 271000,
+      "brand": "Calicéo",
+      "sector": "other",
+      "type": "spot"
+    },
+    {
+      "startMs": 271000,
+      "endMs": 301000,
+      "brand": "Valente Securystar",
+      "sector": "home_furnishing",
+      "type": "spot"
+    },
+    {
+      "startMs": 302000,
+      "endMs": 331000,
+      "brand": "Nicolas",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 331000,
+      "endMs": 357000,
+      "brand": "KPop Demon Hunters Golden World Tour",
+      "sector": "entertainment_media",
+      "type": "spot"
+    },
+    {
+      "startMs": 357000,
+      "endMs": 379000,
+      "brand": "La Boutique du Coiffeur",
+      "sector": "beauty_fashion",
+      "type": "spot"
+    },
+    {
+      "startMs": 380000,
+      "endMs": 408000,
+      "brand": "Révélation",
+      "sector": "food_beverage",
+      "type": "spot"
+    },
+    {
+      "startMs": 408000,
+      "endMs": 439000,
+      "brand": "Stellantis",
+      "sector": "automotive",
+      "type": "host_read"
+    }
+  ],
+  "musicZones": [
+    {
+      "startMs": 0,
+      "endMs": 4000
+    },
+    {
+      "startMs": 7000,
+      "endMs": 13000
+    },
+    {
+      "startMs": 42000,
+      "endMs": 65000
+    },
+    {
+      "startMs": 135000,
+      "endMs": 145000
+    },
+    {
+      "startMs": 149000,
+      "endMs": 155000
+    },
+    {
+      "startMs": 256000,
+      "endMs": 262000
+    },
+    {
+      "startMs": 336000,
+      "endMs": 340000
+    },
+    {
+      "startMs": 380000,
+      "endMs": 390000
+    },
+    {
+      "startMs": 440000,
+      "endMs": 452000
+    },
+    {
+      "startMs": 453000,
+      "endMs": 510000
+    }
+  ]
+}

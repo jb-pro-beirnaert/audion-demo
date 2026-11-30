@@ -1,0 +1,14 @@
+# Audion demo — all containers. Start with `docker compose up` from the repo root.
+# Variables are read from .env at the repository root (see .env.example).
+
+services:
+  # V0: batch command only, not a long-running service.
+  #   docker compose run --rm audio-classifier <date>/nrj [--threshold-s 3]
+  # Paths are relative to RADIO_DIR (mounted read-only at /radio).
+  # Results land in poc/output/classifier/ (git-ignored).
+  audio-classifier:
+    build: ./apps/audio-classifier
+    profiles: ["batch"]
+    volumes:
+      - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
+      - ./poc/output/classifier:/out

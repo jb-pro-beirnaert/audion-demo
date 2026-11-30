@@ -1,0 +1,20 @@
+{
+  "name": "audion-poc",
+  "version": "1.0.0",
+  "description": "V0 throwaway feasibility scripts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@mistralai/mistralai": "^3.5.0",
+    "groq-sdk": "^1.6.0",
+    "zod": "^4.6.7"
+  }
+}

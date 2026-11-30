@@ -1,0 +1,11 @@
+# CPU dependencies of inaSpeechSegmenter 0.8.0 (installed itself with --no-deps).
+tensorflow==2.21.*
+onnxruntime
+numpy
+pandas
+scikit-image
+pyannote.core
+matplotlib
+Pyro4
+pytextgrid
+soundfile

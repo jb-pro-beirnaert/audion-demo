@@ -26,23 +26,26 @@ Out of scope: the presentation video and the application itself; connecting Clau
 
 ## 2. Working rules (mandatory)
 
-### Service creation: Jean-Bryce only
-Every service is created by Jean-Bryce with its tool's official command. **Claude Code never creates a service file by file.**
+### Service creation
+A service built on a framework with an official scaffolding command (`npm create …`, `npx @nestjs/cli new`, a framework CLI…) is created by Jean-Bryce with that command. **Claude Code never recreates such a service file by file.**
 
-| Service | Folder | Creation command |
-| --- | --- | --- |
-| Front end | `apps/web` | `npm create vite@latest` (React + TypeScript) |
-| Core API + worker | `apps/core-api` | `npx @nestjs/cli new` |
-| Agents | `apps/agents` | `npm create mastra@latest` (full framework) |
-| MCP server | `apps/mcp-server` | to be decided in V5 |
-| Ingest | `apps/ingest` | `go mod init` |
-| Audio classifier | `apps/audio-classifier` | `uv init` (or Python equivalent) |
+**Exception**: a service with no framework and no known scaffolding command (plain Go, plain Python, plain TypeScript scripts, Dockerfile-only service) may be initialized by Claude Code itself, using the language's basic tooling when it exists (`go mod init`, `npm init`, `uv init`…). The rules on dependencies and CLI-generated files below still apply.
+
+| Service | Folder | Created by | Creation command |
+| --- | --- | --- | --- |
+| Front end | `apps/web` | Jean-Bryce | `npm create vite@latest` (React + TypeScript) |
+| Core API + worker | `apps/core-api` | Jean-Bryce | `npx @nestjs/cli new` |
+| Agents | `apps/agents` | Jean-Bryce | `npm create mastra@latest` (full framework) |
+| MCP server | `apps/mcp-server` | to be decided in V5 (depends on the chosen SDK) | to be decided in V5 |
+| Ingest | `apps/ingest` | Claude Code | `go mod init` |
+| Audio classifier | `apps/audio-classifier` | Claude Code | Dockerfile + `requirements.txt` (Python 3.12, inaSpeechSegmenter) |
+| V0 scripts | `poc` | Claude Code | `npm init` (TypeScript, run with Node's type stripping) |
 
 Internal pieces also go through the CLI when one exists: `nest g module|service|controller`, `npm install`, ORM-generated migrations.
 
 ### Claude Code's role
-- It works **inside an already created service**: business logic, tests, configuration.
-- Before adding a service, a NestJS module or a major dependency, it **stops and gives the command** to run.
+- It works **inside an already created service**: business logic, tests, configuration. It may itself initialize the services covered by the exception above.
+- Before adding a framework-based service, a NestJS module or a major dependency, it **stops and gives the command** to run.
 - It does not modify CLI-generated files without a reason, and says so when it does.
 - It implements **only the current version**. It may prepare an interface for later, never implement it.
 - Any decision not covered by the spec is first submitted to Jean-Bryce.
@@ -86,7 +89,7 @@ Mastra runs as a **standalone server** (agents, workflows, evals, dev server). N
 | Text-to-speech | Google Cloud TTS (Neural2 / WaveNet, SSML) |
 | Tracing | Langfuse cloud, "dev" and "demo" projects |
 | Real time to the front end | SSE |
-| Startup | Docker Compose, a single command, from V1 |
+| Startup | Docker Compose, a single command, from V1 (audio classifier alone from V0) |
 
 ---
 
@@ -120,7 +123,7 @@ Principle: **NestJS is the single entry point and the source of truth.** Ingest,
 | Redis | Job queues | V2 |
 | PostgreSQL | Data, audit, costs | V1 |
 | Ingest | Reads the 3 sources, 30 s chunking, Garage upload, ping to NestJS | V2 |
-| Audio classifier | Music or speech, per chunk | V2 |
+| Audio classifier | Music or speech, per chunk | V0 (batch command in Compose) / V2 (`POST /classify`) |
 | Garage | Radio recordings, chunks, uploaded files, spots | V2 |
 | Recordings import | One-shot container: copies new files from `RADIO_DIR` into the `recordings` bucket at startup | V2 |
 | Garage UI (optional) | Community web UI to browse Garage buckets, plugged into Garage's admin API; dev tool only, started with the `tools` Compose profile | V2 |

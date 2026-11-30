@@ -1,0 +1,112 @@
+{
+  "audioFile": "excerpts/skyrock_2026-11-30_15-21-30.mp3",
+  "station": "skyrock",
+  "durationMs": 449000,
+  "ads": [
+    {
+      "startMs": 80000,
+      "endMs": 108000,
+      "brand": "Orange",
+      "sector": "telecom",
+      "type": "spot"
+    },
+    {
+      "startMs": 108000,
+      "endMs": 138000,
+      "brand": "Téléthon (AFM-Téléthon)",
+      "sector": "public_service",
+      "type": "spot"
+    },
+    {
+      "startMs": 139000,
+      "endMs": 158000,
+      "brand": "Cdiscount",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 159000,
+      "endMs": 189000,
+      "brand": "Centrakor",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 189000,
+      "endMs": 209000,
+      "brand": "Jul – Rien à prouver",
+      "sector": "entertainment_media",
+      "type": "spot"
+    },
+    {
+      "startMs": 222000,
+      "endMs": 251000,
+      "brand": "Bouygues Telecom",
+      "sector": "telecom",
+      "type": "spot"
+    },
+    {
+      "startMs": 251000,
+      "endMs": 281000,
+      "brand": "Boulanger",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 283000,
+      "endMs": 314000,
+      "brand": "E.Leclerc",
+      "sector": "retail",
+      "type": "spot"
+    },
+    {
+      "startMs": 314000,
+      "endMs": 344000,
+      "brand": "SFR",
+      "sector": "telecom",
+      "type": "spot"
+    }
+  ],
+  "musicZones": [
+    {
+      "startMs": 29000,
+      "endMs": 43000
+    },
+    {
+      "startMs": 52000,
+      "endMs": 61000
+    },
+    {
+      "startMs": 68000,
+      "endMs": 78000
+    },
+    {
+      "startMs": 138000,
+      "endMs": 146000
+    },
+    {
+      "startMs": 149000,
+      "endMs": 159000
+    },
+    {
+      "startMs": 182000,
+      "endMs": 187000
+    },
+    {
+      "startMs": 191000,
+      "endMs": 207000
+    },
+    {
+      "startMs": 216000,
+      "endMs": 221000
+    },
+    {
+      "startMs": 281000,
+      "endMs": 284000
+    },
+    {
+      "startMs": 342000,
+      "endMs": 449000
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  // Scripts run directly with Node 24's built-in type stripping:
+  //   node --env-file=../.env src/<script>.ts
+  // tsc is only used for type checking (npm run typecheck).
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

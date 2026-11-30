@@ -8,7 +8,7 @@ Confirm that ad detection is realistic before writing any architecture.
 ## Version-specific rules
 - **Throwaway** scripts, in `poc/`. This code will not be reused.
 - Only two things are kept: the annotated test set (`evals/dataset/`) and the findings (`poc/RESULTS.md`).
-- No service, no Docker, no architecture.
+- No service, no Docker, no architecture — **one exception** (decided by Jean-Bryce): `apps/audio-classifier` is created in V0 and runs inaSpeechSegmenter in Docker Compose, to get a TensorFlow-compatible Python. In V0 it is only a batch command (`docker compose run --rm audio-classifier …`); the `POST /classify` HTTP API stays in V2.
 - Scripts read the recordings from disk through `RADIO_DIR` and API keys from `.env` (never hard-coded, never read by Claude Code). Any new variable goes into `.env.example` and is announced to Jean-Bryce.
 
 ## Tasks
