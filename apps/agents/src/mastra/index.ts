@@ -1,0 +1,42 @@
+import { Mastra } from '@mastra/core/mastra';
+import { LangfuseExporter } from '@mastra/langfuse';
+import { LibSQLStore } from '@mastra/libsql';
+import { Observability, SensitiveDataFilter } from '@mastra/observability';
+import { adDetector } from './agents/ad-detector';
+import { adDetectionWorkflow } from './workflows/ad-detection';
+
+// Traces go to Langfuse ("dev" project) when its keys are set; nowhere else.
+const langfuse = process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY;
+
+export const mastra = new Mastra({
+  agents: { adDetector },
+  workflows: { adDetectionWorkflow },
+  // Workflow run state only (LibSQL file, in a Docker volume under Compose).
+  storage: new LibSQLStore({
+    id: 'mastra-storage',
+    url: process.env.MASTRA_STORAGE_URL || 'file:./mastra.db',
+  }),
+  server: {
+    host: process.env.MASTRA_HOST || 'localhost',
+    port: 4111,
+  },
+  observability: new Observability({
+    configs: {
+      default: {
+        serviceName: 'audion-agents',
+        exporters: langfuse
+          ? [
+              new LangfuseExporter({
+                publicKey: process.env.LANGFUSE_PUBLIC_KEY!,
+                secretKey: process.env.LANGFUSE_SECRET_KEY!,
+                baseUrl: process.env.LANGFUSE_BASE_URL,
+                environment: process.env.LANGFUSE_ENVIRONMENT || 'dev',
+                realtime: true,
+              }),
+            ]
+          : [],
+        spanOutputProcessors: [new SensitiveDataFilter()],
+      },
+    },
+  }),
+});

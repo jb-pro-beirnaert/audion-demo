@@ -1,0 +1,122 @@
+// Audion demo — core database (V1 tables only; see specs/00-overview.md § 6).
+// Only core-api writes to this database.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum SessionMode {
+  upload
+  recordings
+}
+
+enum SessionStatus {
+  pending
+  processing
+  done
+  failed
+}
+
+enum AdStatus {
+  open
+  closed
+}
+
+/// One processed audio source. In V1 a session holds a single file of a single station.
+model DemoSession {
+  id          String        @id @default(uuid()) @db.Uuid
+  mode        SessionMode
+  station     String
+  /// Name shown in the UI (uploaded file name or recording path).
+  sourceName  String
+  /// Absolute path of the audio file inside the core-api container.
+  audioPath   String
+  durationMs  Int?
+  status      SessionStatus @default(pending)
+  chunksTotal Int           @default(0)
+  chunksDone  Int           @default(0)
+  error       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  words         TranscriptWord[]
+  detectorState DetectorState[]
+  ads           Ad[]
+  costEvents    CostEvent[]
+
+  @@map("demo_sessions")
+}
+
+/// Every transcribed word, in absolute time (ms from the start of the session's audio).
+model TranscriptWord {
+  id         BigInt      @id @default(autoincrement())
+  sessionId  String      @db.Uuid
+  station    String
+  word       String
+  startMs    Int
+  endMs      Int
+  chunkIndex Int
+  session    DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, station, startMs])
+  @@map("transcript_words")
+}
+
+/// Detector progress per session and station: everything before settledMs is final.
+model DetectorState {
+  sessionId  String      @db.Uuid
+  station    String
+  settledMs  Int         @default(0)
+  lastPassAt DateTime?
+  session    DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, station])
+  @@map("detector_state")
+}
+
+/// A detected ad, identified by its station and absolute time interval.
+model Ad {
+  id              String      @id @default(uuid()) @db.Uuid
+  sessionId       String      @db.Uuid
+  station         String
+  startMs         Int
+  /// Best known end; for an open ad, the end of the transcript seen so far.
+  endMs           Int
+  status          AdStatus
+  confidence      Float
+  /// Phrases or signals the detector relied on (French, as heard).
+  cues            String[]
+  langfuseTraceId String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  session         DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, station, startMs])
+  @@map("ads")
+}
+
+/// Usage of every external call, with its estimated cost.
+model CostEvent {
+  id               BigInt       @id @default(autoincrement())
+  sessionId        String?      @db.Uuid
+  /// transcription | detection
+  service          String
+  provider         String
+  model            String
+  /// What `units` counts: audio_seconds | input_tokens | output_tokens
+  unit             String
+  units            Float
+  estimatedCostUsd Float
+  createdAt        DateTime     @default(now())
+  session          DemoSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("cost_events")
+}

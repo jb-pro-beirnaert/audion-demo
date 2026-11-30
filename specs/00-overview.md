@@ -45,7 +45,7 @@ Internal pieces also go through the CLI when one exists: `nest g module|service|
 
 ### Claude Code's role
 - It works **inside an already created service**: business logic, tests, configuration. It may itself initialize the services covered by the exception above.
-- Before adding a framework-based service, a NestJS module or a major dependency, it **stops and gives the command** to run.
+- Before adding a framework-based service, it **stops and gives the scaffolding command** to run. NestJS modules, dependencies and migrations it adds itself, through the CLI.
 - It does not modify CLI-generated files without a reason, and says so when it does.
 - It implements **only the current version**. It may prepare an interface for later, never implement it.
 - Any decision not covered by the spec is first submitted to Jean-Bryce.
@@ -80,7 +80,7 @@ Mastra runs as a **standalone server** (agents, workflows, evals, dev server). N
 | Front end | React + Vite, TypeScript |
 | Core API | NestJS, TypeScript |
 | Queue | BullMQ + Redis |
-| Database | PostgreSQL (ORM: to be decided) |
+| Database | PostgreSQL (ORM: Prisma) |
 | Audio storage | Garage (S3-compatible, standard S3 SDK) |
 | Ingestion | Go |
 | Music / speech classifier | Python, inaSpeechSegmenter |
@@ -269,7 +269,7 @@ Minimum presentable: V3. Complete demo: V5. Ideal version to apply with: V6.
 
 ## 12. Open questions
 
-- [ ] NestJS ORM: Prisma, TypeORM or Drizzle?
+- [x] NestJS ORM: Prisma, TypeORM or Drizzle? → **Prisma** (decided in V1)
 - [ ] Language models: a small fast model for detector and analyst, a stronger one for the counter-ad? Which ones?
 - [ ] Speech threshold for the music filter (3 s proposed), to confirm in V0
 - [ ] Blocking precision and recall thresholds in CI, to set after V1

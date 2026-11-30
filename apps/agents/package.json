@@ -1,0 +1,35 @@
+{
+  "name": "agents",
+  "version": "1.0.0",
+  "description": "Audion agents: ad detector and detection workflow (Mastra server).",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "dev": "mastra dev",
+    "dev:local": "mastra dev --env ../../.env",
+    "build": "mastra build",
+    "start": "mastra start",
+    "eval:detection": "tsx --env-file-if-exists=../../.env evals/detection.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.eval.json"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@mastra/core": "1.86.0",
+    "@mastra/langfuse": "^1.7.2",
+    "@mastra/libsql": "1.32.0",
+    "@mastra/observability": "1.24.3",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "latest",
+    "mastra": "1.40.2",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3"
+  }
+}

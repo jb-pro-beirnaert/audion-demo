@@ -1,7 +1,97 @@
 # Audion demo — all containers. Start with `docker compose up` from the repo root.
 # Variables are read from .env at the repository root (see .env.example).
+#
+# V1 runs in dev mode: each app's sources are mounted and hot-reloaded.
+# node_modules live in a named volume per app (Linux binaries, never the host's macOS ones)
+# and are refreshed by `npm install` at container start.
+#
+#   web        http://localhost:5173   (front end)
+#   core-api   http://localhost:3000   (NestJS)
+#   agents     http://localhost:4111   (Mastra server + Studio)
+#   postgres   localhost:5432          (bound to 127.0.0.1, for the Prisma CLI from the host)
+
+x-node-dev: &node-dev
+  image: node:24-bookworm-slim
+  env_file:
+    - path: .env
+      required: false
+  restart: unless-stopped
 
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-audion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-audion}
+      POSTGRES_DB: ${POSTGRES_DB:-audion}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  core-api:
+    <<: *node-dev
+    image: audion/core-api-dev
+    build:
+      context: ./apps/core-api
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npx prisma migrate deploy && npx prisma generate && npm run start:dev"
+    environment:
+      PORT: "3000"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-audion}:${POSTGRES_PASSWORD:-audion}@postgres:5432/${POSTGRES_DB:-audion}
+      RADIO_DIR: /radio
+      UPLOADS_DIR: /data/uploads
+      AGENTS_URL: http://agents:4111
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./apps/core-api:/app
+      - core-api-node-modules:/app/node_modules
+      - uploads:/data/uploads
+      - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  agents:
+    <<: *node-dev
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    environment:
+      MASTRA_HOST: 0.0.0.0
+      CORE_API_URL: http://core-api:3000
+      MASTRA_STORAGE_URL: file:/data/mastra/mastra.db
+      DETECTOR_MODEL: ${DETECTOR_MODEL:-openai/gpt-6-luna}
+      # File events from macOS bind mounts are unreliable: poll for hot reload.
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "4111:4111"
+    volumes:
+      - ./apps/agents:/app
+      - agents-node-modules:/app/node_modules
+      - mastra-data:/data/mastra
+
+  web:
+    <<: *node-dev
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
+    environment:
+      CORE_API_URL: http://core-api:3000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./apps/web:/app
+      - web-node-modules:/app/node_modules
+    depends_on:
+      - core-api
+
   # V0: batch command only, not a long-running service.
   #   docker compose run --rm audio-classifier <date>/nrj [--threshold-s 3]
   # Paths are relative to RADIO_DIR (mounted read-only at /radio).
@@ -12,3 +102,11 @@ services:
     volumes:
       - ${RADIO_DIR:?RADIO_DIR is not set (add it to .env)}:/radio:ro
       - ./poc/output/classifier:/out
+
+volumes:
+  postgres-data:
+  uploads:
+  mastra-data:
+  core-api-node-modules:
+  agents-node-modules:
+  web-node-modules:

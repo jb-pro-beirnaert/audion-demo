@@ -5,12 +5,12 @@ Repository root: `/Users/jeanbrycebeirnaert/Documents/travail/audion/code/audion
 The project spec lives in `specs/`. Read `specs/00-overview.md`, then the current version's file, before any task.
 
 ## Current version
-V0 — see `specs/v0-feasibility.md` (update this line at every version change).
+V1 — see `specs/v1-mvp.md` (update this line at every version change).
 
 ## Mandatory rules
 - **Never create a framework-based service** (front end, NestJS, Mastra, or any service with an official scaffolding command such as `npm create …` or a framework CLI) file by file. Jean-Bryce creates them with that command. If one is missing, stop and give him the command.
 - **Exception**: a service with no framework and no known scaffolding command (plain Go, plain Python, plain TypeScript scripts, Dockerfile-only service) can be initialized by Claude Code itself, with the language's basic tooling when it exists (`go mod init`, `npm init`, `uv init`…). See `specs/00-overview.md` § 2.
-- For a NestJS module, controller or service, a major dependency or a migration: give the CLI command (`nest g …`, `npm install …`, the ORM's command) instead of hand-writing generated files.
+- For a NestJS module, controller or service, a dependency or a migration: run the CLI command yourself (`nest g …`, `npm install …`, `npx prisma migrate dev …`) instead of hand-writing generated files. Only the framework scaffolding of a new service is Jean-Bryce's.
 - Implement **only the current version**. An interface for later is fine; its implementation is not.
 - Any decision not covered by the spec is submitted to Jean-Bryce before coding it.
 - Do not modify CLI-generated files without a reason; say so when you do.
