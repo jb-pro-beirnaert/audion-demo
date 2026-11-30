@@ -1,4 +1,4 @@
-// Audion demo — core database (V1–V2 tables; see specs/00-overview.md § 6).
+// Audion demo — core database (V1–V3 tables; see specs/00-overview.md § 6).
 // Only core-api writes to this database.
 
 generator client {
@@ -23,6 +23,17 @@ enum SessionStatus {
   pending
   processing
   paused
+  done
+  failed
+}
+
+enum AdType {
+  spot
+  host_read
+}
+
+enum AnalysisStatus {
+  pending
   done
   failed
 }
@@ -206,20 +217,57 @@ model Ad {
   confidence      Float
   /// Phrases or signals the detector relied on (French, as heard).
   cues            String[]
+  /// Detector trace (last pass that touched the ad).
   langfuseTraceId String?
+  /// Wall-clock air time of the start (station airedAtBase + startMs).
+  airedAt         DateTime?
+  // --- Analysis (V3), filled once when the ad closes. Free text in French. ---
+  analysisStatus  AnalysisStatus?
+  brandId         String?     @db.Uuid
+  sector          String?
+  type            AdType?
+  message         String?
+  offer           String?
+  target          String?
+  callToAction    String?
+  legalMentions   Boolean?
+  analysisTraceId String?
+  analysisError   String?
+  analyzedAt      DateTime?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
   session         DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  brand           Brand?      @relation(fields: [brandId], references: [id])
 
   @@index([sessionId, station, startMs])
+  @@index([brandId])
+  @@index([airedAt])
   @@map("ads")
+}
+
+/// Advertised brands, shared by every session (kept by a session reset).
+model Brand {
+  id               String    @id @default(uuid()) @db.Uuid
+  name             String
+  /// Normalised name (lowercase, no accents or punctuation): the matching key.
+  key              String    @unique
+  advertiser       String
+  sector           String
+  /// Fictional brands are only used for counter-ads (V4).
+  fictional        Boolean   @default(false)
+  firstDetectedAt  DateTime  @default(now())
+  firstStation     String?
+  createdAt        DateTime  @default(now())
+  ads              Ad[]
+
+  @@map("brands")
 }
 
 /// Usage of every external call, with its estimated cost.
 model CostEvent {
   id               BigInt       @id @default(autoincrement())
   sessionId        String?      @db.Uuid
-  /// transcription | detection (later: analysis, counter_ad, tts, chat)
+  /// transcription | detection | analysis (later: counter_ad, tts, chat)
   service          String
   provider         String
   model            String

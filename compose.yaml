@@ -39,6 +39,7 @@ x-core-api-env: &core-api-env
   REDIS_URL: redis://redis:6379
   AGENTS_URL: http://agents:4111
   INGEST_URL: http://ingest:8080
+  RECORDINGS_TZ: ${RECORDINGS_TZ:-Europe/Paris}
   S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:3900}
 
 services:

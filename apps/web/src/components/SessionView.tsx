@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { airedAt, clockNow, formatTime } from '../api'
+import { airedAt, api, clockNow, formatTime, sectorColor, type Ad } from '../api'
 import { useI18n } from '../i18n'
 import { ChunkPlayer } from '../player'
 import { useLiveSession } from '../useLiveSession'
 import { AdList } from './AdList'
+import { Dashboard } from './Dashboard'
 import { Transcript } from './Transcript'
 
 /** The player runs this far behind processing, so ads are highlighted as you hear them. */
@@ -11,8 +12,13 @@ const PLAYBACK_DELAY_MS = 45_000
 
 /** One session: stations, live player, transcript and ads, kept live over SSE. */
 export function SessionView({ id }: { id: string }) {
-  const { t } = useI18n()
+  const { t, sector: sectorName } = useI18n()
   const live = useLiveSession(id)
+  const [view, setView] = useState<'live' | 'dashboard'>('live')
+  const [config, setConfig] = useState<{ langfuseBaseUrl: string; langfuseProjectId: string | null } | null>(null)
+  useEffect(() => {
+    api.config().then(setConfig, () => setConfig(null))
+  }, [])
   const { session, ingest, words, ads, chunks } = live
   const [station, setStation] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -58,6 +64,16 @@ export function SessionView({ id }: { id: string }) {
     } else {
       void player.play(ms)
     }
+  }
+  /** Plays one ad alone, from its start to its end (signed URLs from GET /ads/:id/replay). */
+  const replay = async (ad: Ad) => {
+    const r = await api.replay(ad.id)
+    if (ad.station !== current) {
+      player.clear()
+      setStation(ad.station)
+    }
+    player.setChunks(r.chunks)
+    void player.play(r.startMs, r.endMs)
   }
   const switchStation = (st: string) => {
     const pos = player.position()
@@ -131,6 +147,31 @@ export function SessionView({ id }: { id: string }) {
         </div>
       </header>
 
+      {live.alerts.length > 0 && (
+        <div className="toasts" role="status">
+          {live.alerts.slice(0, 3).map((a) => (
+            <p key={a.adId} className="toast">
+              <i style={{ background: sectorColor(a.sector) }} aria-hidden /> ✦ {t.newBrandToast} : <strong>{a.brand}</strong>{' '}
+              <span className="muted">
+                {sectorName(a.sector)} · {a.station.toUpperCase()}
+              </span>
+            </p>
+          ))}
+        </div>
+      )}
+
+      <div className="tabs view-tabs" role="tablist">
+        <button role="tab" aria-selected={view === 'live'} onClick={() => setView('live')}>
+          {t.viewLive}
+        </button>
+        <button role="tab" aria-selected={view === 'dashboard'} onClick={() => setView('dashboard')}>
+          {t.viewDashboard}
+        </button>
+      </div>
+
+      {view === 'dashboard' ? (
+        <Dashboard sessionId={id} version={live.adVersion} />
+      ) : (
       <div className="columns">
         <section className="card">
           <div className="card-title">
@@ -157,9 +198,19 @@ export function SessionView({ id }: { id: string }) {
               {t.ads} <span className="count">{ads.length}</span>
             </h3>
           </div>
-          <AdList ads={ads} words={words} airedAtBase={airedAtBase} station={current ?? ''} currentMs={heardMs} onSeek={seek} />
+          <AdList
+            ads={ads}
+            words={words}
+            airedAtBase={airedAtBase}
+            station={current ?? ''}
+            currentMs={heardMs}
+            config={config}
+            onSeek={seek}
+            onReplay={(ad) => void replay(ad)}
+          />
         </section>
       </div>
+      )}
     </section>
   )
 }

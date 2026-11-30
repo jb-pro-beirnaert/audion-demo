@@ -13,6 +13,9 @@ import { SessionsModule } from './sessions/sessions.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { HealthController } from './health/health.controller.js';
+import { AnalysisModule } from './analysis/analysis.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
+import { AdsModule } from './ads/ads.module.js';
 
 /** Modules shared by the API (main.ts) and the worker (worker.ts). */
 export const sharedImports = [
@@ -40,6 +43,9 @@ export const sharedImports = [
     DetectionModule,
     ChunksModule,
     DemoModule,
+    AnalysisModule,
+    DashboardModule,
+    AdsModule,
   ],
   controllers: [HealthController],
 })

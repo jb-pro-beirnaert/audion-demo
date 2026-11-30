@@ -2,15 +2,17 @@ import { Mastra } from '@mastra/core/mastra';
 import { LangfuseExporter } from '@mastra/langfuse';
 import { LibSQLStore } from '@mastra/libsql';
 import { Observability, SensitiveDataFilter } from '@mastra/observability';
+import { adAnalyst } from './agents/ad-analyst';
 import { adDetector } from './agents/ad-detector';
+import { adAnalysisWorkflow } from './workflows/ad-analysis';
 import { adDetectionWorkflow } from './workflows/ad-detection';
 
 // Traces go to Langfuse ("dev" project) when its keys are set; nowhere else.
 const langfuse = process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY;
 
 export const mastra = new Mastra({
-  agents: { adDetector },
-  workflows: { adDetectionWorkflow },
+  agents: { adDetector, adAnalyst },
+  workflows: { adDetectionWorkflow, adAnalysisWorkflow },
   // Workflow run state only (LibSQL file, in a Docker volume under Compose).
   storage: new LibSQLStore({
     id: 'mastra-storage',

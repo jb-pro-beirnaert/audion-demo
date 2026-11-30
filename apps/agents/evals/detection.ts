@@ -13,6 +13,7 @@ import { detectAds } from '../src/mastra/detection/detect';
 import { applyDetections, type ExistingAd } from '../../core-api/src/detection/ad-rules';
 import { windowStart } from '../../core-api/src/detection/window';
 import { planChunks, toAbsoluteWords, wordsToLines, type Word } from '../../core-api/src/processing/timeline';
+import { sendToLangfuse } from './lib/langfuse';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const DATASET = join(ROOT, 'evals', 'dataset');
@@ -89,27 +90,6 @@ function score(truth: Truth, found: Ad[]) {
     if (!used.has(i)) notes.push(`false ad ${fmt(f.startMs)}–${fmt(f.endMs)} (${f.confidence})`);
   });
   return { strict, loose, notes };
-}
-
-/** Sends the run to Langfuse as a trace carrying the scores (skipped without keys). */
-async function sendToLangfuse(name: string, metadata: Record<string, unknown>, scores: Record<string, number>) {
-  const { LANGFUSE_PUBLIC_KEY: pk, LANGFUSE_SECRET_KEY: sk } = process.env;
-  if (!pk || !sk) return console.log('Langfuse keys not set: results not sent.');
-  const base = process.env.LANGFUSE_BASE_URL || 'https://cloud.langfuse.com';
-  const traceId = randomUUID();
-  const now = new Date().toISOString();
-  const batch = [
-    { id: randomUUID(), timestamp: now, type: 'trace-create', body: { id: traceId, name, metadata, tags: ['eval'] } },
-    ...Object.entries(scores).map(([k, value]) => ({
-      id: randomUUID(), timestamp: now, type: 'score-create', body: { id: randomUUID(), traceId, name: k, value },
-    })),
-  ];
-  const res = await fetch(`${base}/api/public/ingestion`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Basic ${Buffer.from(`${pk}:${sk}`).toString('base64')}` },
-    body: JSON.stringify({ batch }),
-  });
-  console.log(res.ok ? `Sent to Langfuse (trace ${traceId}).` : `Langfuse HTTP ${res.status}: ${await res.text()}`);
 }
 
 const truths = readdirSync(DATASET).filter((f) => f.endsWith('.json')).sort()

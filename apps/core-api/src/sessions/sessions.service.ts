@@ -55,6 +55,7 @@ export class SessionsService {
     return this.prisma.ad.findMany({
       where: { sessionId: id },
       orderBy: [{ startMs: 'asc' }],
+      include: { brand: true },
     });
   }
 

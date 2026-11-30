@@ -35,8 +35,14 @@ export class CostsService {
     });
   }
 
-  async recordDetection(
-    sessionId: string,
+  recordDetection(sessionId: string, model: string, inputTokens: number, outputTokens: number) {
+    return this.recordTokens('detection', sessionId, model, inputTokens, outputTokens);
+  }
+
+  /** LLM usage of any agent: service = detection | analysis | counter_ad | chat. */
+  async recordTokens(
+    service: string,
+    sessionId: string | null,
     model: string,
     inputTokens: number,
     outputTokens: number,
@@ -50,7 +56,7 @@ export class CostsService {
       data: [
         {
           sessionId,
-          service: 'detection',
+          service,
           provider,
           model: name,
           unit: 'input_tokens',
@@ -59,7 +65,7 @@ export class CostsService {
         },
         {
           sessionId,
-          service: 'detection',
+          service,
           provider,
           model: name,
           unit: 'output_tokens',

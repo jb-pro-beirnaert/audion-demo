@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type Ad, type ChunkInfo, type IngestState, type Session, type WordTuple } from './api'
+import { api, type Ad, type ChunkInfo, type IngestState, type NewBrandAlert, type Session, type WordTuple } from './api'
 
 export type LiveSession = {
   session: Session | null
@@ -7,6 +7,9 @@ export type LiveSession = {
   words: Record<string, WordTuple[]>
   ads: Ad[]
   chunks: Record<string, ChunkInfo[]>
+  alerts: NewBrandAlert[]
+  /** Bumped on every ad change: the dashboard refreshes on it. */
+  adVersion: number
   error: string | null
   deleted: boolean
 }
@@ -28,6 +31,8 @@ export function useLiveSession(id: string): LiveSession {
     words: {},
     ads: [],
     chunks: {},
+    alerts: [],
+    adVersion: 0,
     error: null,
     deleted: false,
   })
@@ -96,15 +101,19 @@ export function useLiveSession(id: string): LiveSession {
         return { ...s, words: { ...s.words, [d.station]: mergeWords(s.words[d.station] ?? [], d.words) } }
       })
     })
+    // Detection events carry no analysis: merge, never drop the brand already known.
     const upsertAd = (ad: Ad) =>
       set((s) => {
+        const prev = s.ads.find((a) => a.id === ad.id)
         const ads = s.ads.filter((a) => a.id !== ad.id)
-        ads.push(ad)
+        ads.push({ ...prev, ...ad, brand: ad.brand ?? prev?.brand ?? null })
         ads.sort((a, b) => a.startMs - b.startMs)
-        return { ...s, ads }
+        return { ...s, ads, adVersion: s.adVersion + 1 }
       })
     on<Ad>('ad.opened', upsertAd)
     on<Ad>('ad.closed', upsertAd)
+    on<Ad>('ad.analyzed', upsertAd)
+    on<NewBrandAlert>('alert.new_brand', (a) => set((s) => ({ ...s, alerts: [a, ...s.alerts].slice(0, 20) })))
 
     return () => {
       stop = true

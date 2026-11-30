@@ -3,6 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
+import { AnalysisService } from '../analysis/analysis.service.js';
 import { continuity } from '../chunks/continuity.js';
 import { CostsService } from '../costs/costs.service.js';
 import { EventsService } from '../events/events.service.js';
@@ -40,6 +41,7 @@ export class DetectionService {
     private readonly costs: CostsService,
     private readonly config: ConfigService,
     private readonly events: EventsService,
+    private readonly analysis: AnalysisService,
     @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue<DetectionTickJob>,
   ) {}
 
@@ -231,6 +233,7 @@ export class DetectionService {
 
   private async applyResult(cb: DetectionCallback, result: NonNullable<DetectionCallback['result']>) {
     const { sessionId, station } = cb;
+    const base = await this.airedAtBase(sessionId, station);
     const touched = await this.prisma.$transaction(async (tx) => {
       const state = await tx.detectorState.findUnique({
         where: { sessionId_station: { sessionId, station } },
@@ -253,7 +256,11 @@ export class DetectionService {
       });
       const ads = [];
       for (const c of changes) {
-        const data = { ...c.data, langfuseTraceId: result.traceId ?? null };
+        const data = {
+          ...c.data,
+          langfuseTraceId: result.traceId ?? null,
+          airedAt: new Date(base.getTime() + c.data.startMs),
+        };
         ads.push(
           c.kind === 'create'
             ? await tx.ad.create({ data: { ...data, sessionId, station } })
@@ -271,6 +278,8 @@ export class DetectionService {
     for (const ad of touched) {
       this.events.emit(ad.status === 'open' ? 'ad.opened' : 'ad.closed', sessionId, ad);
     }
+    // Analyst: once per ad switching to closed (the claim inside makes it idempotent).
+    for (const ad of touched) if (ad.status === 'closed') await this.analysis.requestAnalysis(ad.id);
     await this.costs.recordDetection(
       sessionId,
       result.usage.model,
@@ -279,12 +288,22 @@ export class DetectionService {
     );
   }
 
+  /** Wall-clock time of position 0 of a station (recordings: from the file names). */
+  private async airedAtBase(sessionId: string, station: string) {
+    const st = await this.prisma.sessionStation.findUnique({
+      where: { sessionId_station: { sessionId, station } },
+      include: { session: { select: { startedAt: true, createdAt: true } } },
+    });
+    return st?.airedAtBase ?? st?.session.startedAt ?? st?.session.createdAt ?? new Date();
+  }
+
   /** End of a station's audio: an ad still open is cut by the end; the session ends with its last station. */
   async finishStation(sessionId: string, station: string) {
     const open = await this.prisma.ad.findMany({ where: { sessionId, station, status: 'open' } });
     for (const ad of open) {
       const closed = await this.prisma.ad.update({ where: { id: ad.id }, data: { status: 'closed' } });
       this.events.emit('ad.closed', sessionId, closed);
+      await this.analysis.requestAnalysis(closed.id);
     }
     await this.prisma.detectorState.update({
       where: { sessionId_station: { sessionId, station } },

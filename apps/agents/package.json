@@ -1,7 +1,7 @@
 {
   "name": "agents",
   "version": "1.0.0",
-  "description": "Audion agents: ad detector and detection workflow (Mastra server).",
+  "description": "Audion agents: ad detector, analyst and their workflows (Mastra server).",
   "main": "index.js",
   "private": true,
   "scripts": {
@@ -10,7 +10,8 @@
     "build": "mastra build",
     "start": "mastra start",
     "eval:detection": "tsx --env-file-if-exists=../../.env evals/detection.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.eval.json"
+    "typecheck": "tsc --noEmit -p tsconfig.eval.json",
+    "eval:analyst": "tsx --env-file-if-exists=../../.env evals/analyst.ts"
   },
   "keywords": [],
   "author": "",

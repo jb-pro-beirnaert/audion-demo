@@ -20,6 +20,8 @@ export class ChunkPlayer {
   private nextPos = 0
   private nextCtx = 0
   private timer: ReturnType<typeof setInterval> | null = null
+  /** Playback stops here (replay of a single ad); null = play on. */
+  private untilMs: number | null = null
   private generation = 0
   playing = false
 
@@ -51,8 +53,9 @@ export class ChunkPlayer {
     return p
   }
 
-  async play(fromMs: number) {
+  async play(fromMs: number, untilMs: number | null = null) {
     this.stop()
+    this.untilMs = untilMs
     this.ctx ??= new AudioContext()
     await this.ctx.resume()
     this.playing = true
@@ -79,11 +82,11 @@ export class ChunkPlayer {
         return
       }
       if (gen !== this.generation) return
-      const end = this.ownedEnd(c)
+      const end = this.untilMs !== null ? Math.min(this.ownedEnd(c), this.untilMs) : this.ownedEnd(c)
       const offset = (this.nextPos - c.startMs) / 1000
       const duration = Math.min((end - this.nextPos) / 1000, buffer.duration - offset)
       if (duration <= 0.01) {
-        if (c.last) return this.finish()
+        if (c.last || (this.untilMs !== null && this.nextPos >= this.untilMs)) return this.finish()
         this.nextPos = end
         continue
       }
@@ -99,7 +102,7 @@ export class ChunkPlayer {
       // Free what is behind the playhead.
       this.segments = this.segments.filter((s) => s.ctxStart + s.duration > ctx.currentTime - 1)
       for (const idx of this.buffers.keys()) if (idx < c.index - 1) this.buffers.delete(idx)
-      if (c.last) return
+      if (c.last || (this.untilMs !== null && end >= this.untilMs)) return this.finish()
     }
   }
 
@@ -113,6 +116,11 @@ export class ChunkPlayer {
     const ctx = this.ctx
     if (!ctx || !this.playing) return null
     const t = ctx.currentTime
+    // Scheduling finished and everything played: playback is over.
+    if (!this.timer && this.segments.every((x) => x.ctxStart + x.duration < t)) {
+      this.playing = false
+      return null
+    }
     const s = this.segments.find((x) => t >= x.ctxStart && t < x.ctxStart + x.duration)
     if (s) return s.posStart + (t - s.ctxStart) * 1000
     const before = this.segments.filter((x) => x.ctxStart <= t).at(-1)

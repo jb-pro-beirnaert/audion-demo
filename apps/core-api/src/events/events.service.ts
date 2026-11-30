@@ -10,7 +10,9 @@ export type EventType =
   | 'chunk.ready'
   | 'transcript.words'
   | 'ad.opened'
-  | 'ad.closed';
+  | 'ad.closed'
+  | 'ad.analyzed'
+  | 'alert.new_brand';
 
 export type AppEvent = { type: EventType; sessionId: string; data: unknown };
 

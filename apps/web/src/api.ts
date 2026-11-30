@@ -33,15 +33,59 @@ export type IngestState = {
 
 export type DemoState = { session: Session | null; ingest: IngestState | null; speeds: number[] }
 
+export type Brand = { id: string; name: string; advertiser: string; sector: string; fictional: boolean }
+
 export type Ad = {
   id: string
+  sessionId: string
   station: string
   startMs: number
   endMs: number
   status: 'open' | 'closed'
   confidence: number
   cues: string[]
+  airedAt?: string | null
+  langfuseTraceId?: string | null
+  // Analysis (V3); free text in French
+  analysisStatus?: 'pending' | 'done' | 'failed' | null
+  brand?: Brand | null
+  sector?: string | null
+  type?: 'spot' | 'host_read' | null
+  message?: string | null
+  offer?: string | null
+  target?: string | null
+  callToAction?: string | null
+  legalMentions?: boolean | null
+  analysisTraceId?: string | null
 }
+
+export type NewBrandAlert = { brand: string; advertiser: string; sector: string; station: string; airedAt: string | null; adId: string }
+
+export type Dashboard = {
+  period: { from: string | null; to: string | null }
+  options: { stations: string[]; sectors: string[] }
+  totals: { airings: number; analysed: number; durationMs: number }
+  shareOfVoice: {
+    sector: string
+    airings: number
+    durationMs: number
+    brands: { brand: string; airings: number; durationMs: number; share: number }[]
+  }[]
+  timeline: { id: string; station: string; airedAt: string; durationMs: number; brand: string | null; sector: string | null }[]
+  alerts: {
+    kind: 'new_advertiser' | 'doubling'
+    brand: string
+    sector: string | null
+    station?: string
+    at?: string
+    before?: number
+    after?: number
+  }[]
+}
+
+export type DashboardFilters = { sessionId?: string; station?: string; sector?: string; from?: string; to?: string }
+
+export type Replay = { station: string; startMs: number; endMs: number; chunks: { index: number; startMs: number; endMs: number; last: boolean; url: string }[] }
 
 export type ChunkInfo = {
   station: string
@@ -93,6 +137,13 @@ export const api = {
   resume: () => post<DemoState>('/demo/resume'),
   speed: (speed: number) => post<DemoState>('/demo/speed', { speed }),
   reset: (sessionId?: string) => post<{ reset: string | null }>('/demo/reset', { sessionId }),
+  dashboard: (f: DashboardFilters) =>
+    fetch(`/api/dashboard?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`).then((r) =>
+      json<Dashboard>(r),
+    ),
+  replay: (adId: string) => fetch(`/api/ads/${adId}/replay`).then((r) => json<Replay>(r)),
+  reanalyse: (adId: string) => post<{ started: boolean }>(`/ads/${adId}/analyze`),
+  config: () => fetch('/api/config').then((r) => json<{ langfuseBaseUrl: string; langfuseProjectId: string | null }>(r)),
   events: (sessionId: string) => new EventSource(`/api/events?sessionId=${sessionId}`),
   /** Upload with progress (fetch has no upload progress). */
   upload: (file: File, station: string, onProgress: (ratio: number) => void) =>
@@ -131,8 +182,33 @@ export const formatTime = (ms: number) => {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
+/** Radio air times are shown in French time, whatever the viewer's time zone. */
+export const PARIS = 'Europe/Paris'
+
 /** Wall-clock time of a position, when the station has a known air time. */
 export const airedAt = (base: string | null | undefined, ms: number) =>
   base
-    ? new Date(new Date(base).getTime() + ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    ? new Date(new Date(base).getTime() + ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: PARIS })
     : null
+
+/** Link to a Langfuse trace (project-scoped when LANGFUSE_PROJECT_ID is known). */
+export const traceUrl = (cfg: { langfuseBaseUrl: string; langfuseProjectId: string | null } | null, traceId?: string | null) =>
+  cfg && traceId
+    ? cfg.langfuseProjectId
+      ? `${cfg.langfuseBaseUrl}/project/${cfg.langfuseProjectId}/traces/${traceId}`
+      : `${cfg.langfuseBaseUrl}/trace/${traceId}`
+    : null
+
+/** Fixed sector → colour slot (validated categorical palette, docs: dataviz skill). Colour follows the sector, never its rank. */
+const SECTOR_SLOT: Record<string, number> = {
+  retail: 1,
+  telecom: 2,
+  fast_food: 3,
+  food_beverage: 4,
+  entertainment_media: 5,
+  energy: 6,
+  automotive: 7,
+  gambling: 8,
+}
+export const sectorColor = (sector: string | null | undefined) =>
+  sector && SECTOR_SLOT[sector] ? `var(--series-${SECTOR_SLOT[sector]})` : 'var(--series-other)'

@@ -5,6 +5,47 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 const fr = {
   appTitle: 'Audion — détection des pubs radio',
   tagline: 'La radio écoutée par des agents : les pubs surlignées au moment où on les entend.',
+  viewLive: 'Écoute',
+  viewDashboard: 'Tableau de bord',
+  hostRead: 'lu par l’animateur',
+  spot: 'spot',
+  analysing: 'analyse…',
+  replay: 'Réécouter',
+  details: 'Fiche',
+  less: 'Masquer',
+  advertiser: 'Annonceur',
+  message: 'Message',
+  offer: 'Offre',
+  target: 'Cible',
+  cta: 'Appel à l’action',
+  legal: 'Mentions légales',
+  yes: 'oui',
+  no: 'non',
+  position: 'Position',
+  cues: 'Indices',
+  detectorTrace: 'trace détecteur',
+  analystTrace: 'trace analyste',
+  newBrandToast: 'Nouvel annonceur',
+  scope: 'Périmètre',
+  scopeSession: 'Cette session',
+  scopeAll: 'Toutes les sessions',
+  all: 'Toutes',
+  sectorLabel: 'Secteur',
+  from: 'Du',
+  to: 'Au',
+  airings: 'Diffusions',
+  brandsCount: 'Marques',
+  adTime: 'Temps de pub',
+  period: 'Période',
+  alerts: 'Alertes',
+  noAlerts: 'Aucune alerte sur la période.',
+  newAdvertiser: 'Nouvel annonceur',
+  doubling: 'Diffusions doublées',
+  shareOfVoice: 'Part de voix par secteur',
+  sovHint: 'Part du temps de pub du secteur, par marque.',
+  noData: 'Pas encore de pub analysée.',
+  timeline: 'Diffusions dans le temps',
+  hoverHint: 'Survolez une pub',
   control: 'Pilotage de la démo',
   running: 'En cours',
   pause: 'Pause',
@@ -61,6 +102,47 @@ const fr = {
 const en: typeof fr = {
   appTitle: 'Audion — radio ad detection',
   tagline: 'Radio listened to by agents: ads highlighted the moment you hear them.',
+  viewLive: 'Listen',
+  viewDashboard: 'Dashboard',
+  hostRead: 'host read',
+  spot: 'spot',
+  analysing: 'analysing…',
+  replay: 'Replay',
+  details: 'Card',
+  less: 'Hide',
+  advertiser: 'Advertiser',
+  message: 'Message',
+  offer: 'Offer',
+  target: 'Target',
+  cta: 'Call to action',
+  legal: 'Legal mentions',
+  yes: 'yes',
+  no: 'no',
+  position: 'Position',
+  cues: 'Cues',
+  detectorTrace: 'detector trace',
+  analystTrace: 'analyst trace',
+  newBrandToast: 'New advertiser',
+  scope: 'Scope',
+  scopeSession: 'This session',
+  scopeAll: 'All sessions',
+  all: 'All',
+  sectorLabel: 'Sector',
+  from: 'From',
+  to: 'To',
+  airings: 'Airings',
+  brandsCount: 'Brands',
+  adTime: 'Ad time',
+  period: 'Period',
+  alerts: 'Alerts',
+  noAlerts: 'No alert over the period.',
+  newAdvertiser: 'New advertiser',
+  doubling: 'Airings doubled',
+  shareOfVoice: 'Share of voice by sector',
+  sovHint: 'Share of the sector’s ad time, per brand.',
+  noData: 'No analysed ad yet.',
+  timeline: 'Airings over time',
+  hoverHint: 'Hover an ad',
   control: 'Demo control',
   running: 'Running',
   pause: 'Pause',
@@ -118,6 +200,21 @@ export type Lang = 'fr' | 'en'
 export type Messages = typeof fr
 const messages: Record<Lang, Messages> = { fr, en }
 
+/** Sector values are fixed English keys (analyst output); labels per language. */
+const sectors: Record<Lang, Record<string, string>> = {
+  fr: {
+    retail: 'Distribution', fast_food: 'Restauration rapide', food_beverage: 'Alimentation & boissons',
+    telecom: 'Télécoms', energy: 'Énergie', automotive: 'Automobile', beauty_fashion: 'Beauté & mode',
+    home_furnishing: 'Maison', entertainment_media: 'Divertissement & médias', gambling: 'Jeux d’argent',
+    finance_insurance: 'Banque & assurance', travel: 'Voyage & transport', public_service: 'Intérêt général', other: 'Autres',
+  },
+  en: {
+    retail: 'Retail', fast_food: 'Fast food', food_beverage: 'Food & beverage', telecom: 'Telecom', energy: 'Energy',
+    automotive: 'Automotive', beauty_fashion: 'Beauty & fashion', home_furnishing: 'Home', entertainment_media: 'Entertainment & media',
+    gambling: 'Gambling', finance_insurance: 'Finance & insurance', travel: 'Travel & transport', public_service: 'Public interest', other: 'Other',
+  },
+}
+
 const STORAGE_KEY = 'audion.lang'
 
 function initialLang(): Lang {
@@ -130,10 +227,12 @@ function initialLang(): Lang {
   return 'fr'
 }
 
-const I18n = createContext<{ lang: Lang; t: Messages; setLang: (l: Lang) => void }>({
+type Ctx = { lang: Lang; t: Messages; setLang: (l: Lang) => void; sector: (key: string) => string }
+const I18n = createContext<Ctx>({
   lang: 'fr',
   t: fr,
   setLang: () => {},
+  sector: (k) => k,
 })
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -146,7 +245,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       // ignore
     }
   }, [lang])
-  return <I18n.Provider value={{ lang, t: messages[lang], setLang }}>{children}</I18n.Provider>
+  const sector = (key: string) => sectors[lang][key] ?? key
+  return <I18n.Provider value={{ lang, t: messages[lang], setLang, sector }}>{children}</I18n.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
