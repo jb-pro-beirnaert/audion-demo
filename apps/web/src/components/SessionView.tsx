@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { airedAt, api, clockNow, formatTime, sectorColor, type Ad, type Session } from '../api'
 import { useI18n } from '../i18n'
 import { ChunkPlayer } from '../player'
 import { useLiveSession } from '../useLiveSession'
 import { AdList } from './AdList'
 import { BehindTheScenes } from './BehindTheScenes'
+import { OPEN_COUNTER_AD } from './ChatPanel'
+import { ControlRoom } from './ControlRoom'
 import { CounterAdPanel } from './CounterAdPanel'
 import { Dashboard } from './Dashboard'
 import { RipostesView } from './RipostesView'
@@ -18,14 +20,28 @@ const PLAYBACK_DELAY_MS = 45_000
 export function SessionView({ id }: { id: string }) {
   const { t, sector: sectorName } = useI18n()
   const live = useLiveSession(id)
-  const [view, setView] = useState<'live' | 'ripostes' | 'dashboard' | 'bts'>('live')
+  const [view, setView] = useState<'live' | 'agents' | 'ripostes' | 'dashboard' | 'bts'>('live')
   const [patch, setPatch] = useState<Partial<Session>>({})
   const [counterFor, setCounterFor] = useState<Ad | null>(null)
   const [config, setConfig] = useState<{ langfuseBaseUrl: string; langfuseProjectId: string | null } | null>(null)
   useEffect(() => {
     api.config().then(setConfig, () => setConfig(null))
   }, [])
+  // V10: the chat can start a riposte and asks us to show it.
+  const adsRef = useRef<Ad[]>([])
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<{ adId: string }>).detail.adId
+      const ad = adsRef.current.find((a) => a.id === id)
+      if (ad) setCounterFor(ad)
+    }
+    window.addEventListener(OPEN_COUNTER_AD, open)
+    return () => window.removeEventListener(OPEN_COUNTER_AD, open)
+  }, [])
   const { ingest, words, ads, chunks } = live
+  useEffect(() => {
+    adsRef.current = ads
+  }, [ads])
   const session = useMemo(() => (live.session ? { ...live.session, ...patch } : null), [live.session, patch])
   const [station, setStation] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -184,6 +200,9 @@ export function SessionView({ id }: { id: string }) {
         <button role="tab" aria-selected={view === 'live'} onClick={() => setView('live')}>
           {t.viewLive}
         </button>
+        <button role="tab" aria-selected={view === 'agents'} onClick={() => setView('agents')}>
+          {t.viewAgents}
+        </button>
         <button role="tab" aria-selected={view === 'ripostes'} onClick={() => setView('ripostes')}>
           {t.viewRipostes}
           {live.watch.some((w) => w.status === 'thinking') && <span className="tab-dot" aria-hidden />}
@@ -205,7 +224,9 @@ export function SessionView({ id }: { id: string }) {
         />
       )}
 
-      {view === 'ripostes' ? (
+      {view === 'agents' ? (
+        <ControlRoom sessionId={id} feed={live.agentFeed} />
+      ) : view === 'ripostes' ? (
         <RipostesView sessionId={id} version={live.riposteVersion} ads={ads} onOpen={setCounterFor} />
       ) : view === 'bts' ? (
         <BehindTheScenes sessionId={id} version={live.adVersion} config={config} />

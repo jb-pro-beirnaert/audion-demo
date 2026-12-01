@@ -213,6 +213,9 @@ export type AgentRun = {
 
 export type AgentRunWithEvents = AgentRun & { events: AgentEvent[] }
 
+/** V10: an event of the session timeline, with its run's agent, parent and subject. */
+export type TimelineEvent = AgentEvent & { agent: string; parentRunId: string | null; subjectType: string | null; subjectId: string | null }
+
 /** SSE `agent.event`: the event and its run after the update. */
 export type AgentEventMessage = AgentEvent & { run: AgentRun }
 
@@ -291,6 +294,9 @@ export const api = {
       json<{ autopilot: boolean; personaBrandId: string | null; persona: Persona | null }>(r),
     ),
   ripostes: (sessionId: string) => fetch(`/api/sessions/${sessionId}/ripostes`).then((r) => json<Ripostes>(r)),
+  agentCatalog: () => fetch('/api/agents/catalog').then((r) => json<{ id: string; name: string; model: string | null; description: string | null }[]>(r)),
+  agentTimeline: (sessionId: string) =>
+    fetch(`/api/sessions/${sessionId}/agent-events`).then((r) => json<{ runs: AgentRun[]; events: TimelineEvent[] }>(r)),
   stations: () => fetch('/api/demo/stations').then((r) => json<{ name: string; label: string; streamUrl: string | null }[]>(r)),
   resetAll: () => post<{ reset: string[]; ms: number }>('/demo/reset', { all: true }),
   behindTheScenes: (sessionId?: string) =>

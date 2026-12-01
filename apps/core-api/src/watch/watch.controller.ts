@@ -24,6 +24,13 @@ export class WatchController {
     return this.watch.ripostes(id);
   }
 
+  /** V10: riposte asked from the chat (called by the chat agent's start_riposte tool). */
+  @Post('agents/chat/ripostes')
+  @HttpCode(200)
+  chatRiposte(@Body() body: { sessionId?: string | null; competitor?: string; goal?: string; format?: number }) {
+    return this.watch.chatRiposte(body ?? {});
+  }
+
   /** Callback of the Mastra `watch` workflow. */
   @Post('agents/watch/:id')
   @HttpCode(204)

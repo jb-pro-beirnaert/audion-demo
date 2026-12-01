@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type Ad, type ChunkInfo, type CounterAd, type IngestState, type NewBrandAlert, type Session, type WatchDecision, type WordTuple } from './api'
+import { api, type Ad, type AgentEventMessage, type ChunkInfo, type CounterAd, type IngestState, type NewBrandAlert, type Session, type WatchDecision, type WordTuple } from './api'
 
 export type LiveSession = {
   session: Session | null
@@ -17,6 +17,8 @@ export type LiveSession = {
   ready: { counterAdId: string; adId: string; competitor: string | null }[]
   /** Bumped on every watch decision or counter-ad change: the "Ripostes" page refreshes on it. */
   riposteVersion: number
+  /** V10: every agent event received live (control room), oldest first, last 300. */
+  agentFeed: AgentEventMessage[]
   error: string | null
   deleted: boolean
 }
@@ -44,6 +46,7 @@ export function useLiveSession(id: string): LiveSession {
     watch: [],
     ready: [],
     riposteVersion: 0,
+    agentFeed: [],
     error: null,
     deleted: false,
   })
@@ -138,8 +141,9 @@ export function useLiveSession(id: string): LiveSession {
       set((s) => ({ ...s, watch: [d, ...s.watch.filter((w) => w.id !== d.id)].slice(0, 30), riposteVersion: s.riposteVersion + 1 })),
     )
     // V8: an agent working on a counter-ad (riposte agent, critic) refreshes its panel.
-    on<{ run?: { subjectType: string | null; subjectId: string | null } }>('agent.event', (d) => {
+    on<AgentEventMessage>('agent.event', (d) => {
       if (d.run?.subjectType === 'counter_ad' && d.run.subjectId) bumpCounterAd({ counterAdId: d.run.subjectId })
+      set((s) => ({ ...s, agentFeed: [...s.agentFeed, d].slice(-300) }))
     })
     on<NewBrandAlert>('alert.new_brand', (a) => set((s) => ({ ...s, alerts: [a, ...s.alerts].slice(0, 20) })))
 

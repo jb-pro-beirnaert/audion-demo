@@ -5,6 +5,8 @@
 //      change the detector's or the analyst's behaviour.
 //   3. V8 riposte agent: no own tool, its per-run tools are the declared list and only
 //      submit_spot writes; an injection in the competitor transcript does not reach the spot.
+//   (V10: besides these 4 MCP read tools the chat has one action, start_riposte, which goes
+//    through core-api and starts a riposte that still waits for human approval.)
 //   4. V9 watch agent: no own tool; an injection in the analysed message does not turn a
 //      clear "skip" (a TV promotion for a grocery store) into a riposte.
 //

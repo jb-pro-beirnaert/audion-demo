@@ -1,7 +1,11 @@
 import { Fragment, useRef, useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
 
-type ToolCall = { id: string; name: string; label: string; args: Record<string, unknown>; done: boolean; error: boolean }
+type Riposte = { counterAdId: string; adId: string; sessionId: string; competitor: string }
+type ToolCall = { id: string; name: string; label: string; args: Record<string, unknown>; done: boolean; error: boolean; riposte?: Riposte }
+
+/** V10: asks the session view to open a counter-ad panel (the chat lives outside it). */
+export const OPEN_COUNTER_AD = 'audion:open-counter-ad'
 type Turn = { role: 'user' | 'assistant'; content: string; tools: ToolCall[]; error?: string; pending?: boolean }
 
 /** Minimal rendering of the agent's markdown: **bold** and line breaks (no HTML injection). */
@@ -25,7 +29,7 @@ const argsSummary = (args: Record<string, unknown>) =>
  * "Ask the ad intelligence" (specs/v5): POST /chat streams server-sent events
  * (chat.tool_call, chat.tool_result, chat.token, chat.done, chat.error).
  */
-export function ChatPanel({ onClose }: { onClose: () => void }) {
+export function ChatPanel({ onClose, sessionId }: { onClose: () => void; sessionId?: string | null }) {
   const { t } = useI18n()
   const [turns, setTurns] = useState<Turn[]>([])
   const [input, setInput] = useState('')
@@ -45,7 +49,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history.map((m) => ({ role: m.role, content: m.content })) }),
+        body: JSON.stringify({ messages: history.map((m) => ({ role: m.role, content: m.content })), sessionId: sessionId ?? undefined }),
       })
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -69,7 +73,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
               tools: [...l.tools, { id: String(d.id), name: String(d.name), label: String(d.label), args: (d.args ?? {}) as Record<string, unknown>, done: false, error: false }],
             }))
           if (event === 'chat.tool_result')
-            update((l) => ({ ...l, tools: l.tools.map((x) => (x.id === d.id ? { ...x, done: true, error: Boolean(d.isError) } : x)) }))
+            update((l) => ({
+              ...l,
+              tools: l.tools.map((x) => (x.id === d.id ? { ...x, done: true, error: Boolean(d.isError), riposte: d.riposte as Riposte | undefined } : x)),
+            }))
           if (event === 'chat.error') update((l) => ({ ...l, error: String(d.message) }))
         }
         box.current?.scrollTo({ top: box.current.scrollHeight })
@@ -112,7 +119,18 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
               <ul className="tools">
                 {m.tools.map((x) => (
                   <li key={x.id} className={x.error ? 'error' : x.done ? 'done' : 'running'} title={argsSummary(x.args)}>
-                    🔧 {x.label} <span className="muted mono">{argsSummary(x.args)}</span>
+                    {x.name === 'start_riposte' ? '⚡' : '🔧'} {x.label} <span className="muted mono">{argsSummary(x.args)}</span>
+                    {x.riposte && (
+                      <button
+                        className="link"
+                        onClick={() => {
+                          if (x.riposte!.sessionId !== sessionId) window.location.hash = `#/sessions/${x.riposte!.sessionId}`
+                          setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_COUNTER_AD, { detail: { adId: x.riposte!.adId } })), 600)
+                        }}
+                      >
+                        {t.seeRiposte}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

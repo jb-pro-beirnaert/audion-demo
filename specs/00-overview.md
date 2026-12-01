@@ -127,7 +127,7 @@ Principle: **NestJS is the single entry point and the source of truth.** Ingest,
 | Garage | Radio recordings, chunks, uploaded files, spots | V2 |
 | Recordings import | One-shot container: copies new files from `RADIO_DIR` into the `recordings` bucket at startup | V2 |
 | Garage UI (optional) | Community web UI to browse Garage buckets, plugged into Garage's admin API; dev tool only, started with the `tools` Compose profile | V2 |
-| Agents | Detector, analyst, counter-ad, chat, evals | V1 |
+| Agents | Detector, analyst, counter-ad (riposte agent from V8), watch agent (V9), chat, evals | V1 |
 | MCP server | Read tools for the chat agent | V5 |
 | AI models | Voxtral / Groq, LLM, Google Cloud TTS | V1 |
 | Langfuse | Traces, eval experiments | V1 |
@@ -162,6 +162,7 @@ Everything is attached to a demo session, which makes reset simple. Fields are i
 | `audit_log` | actor, action, target, date | V4 |
 | `agent_runs` | session, agent, parent run, subject, status, steps, tool calls, cost, Langfuse trace id | V8 |
 | `agent_events` | run, kind (note, tool_call, tool_result, decision, handoff…), French label, data, date | V8 |
+| `watch_decisions` | session, ad, persona, competitor, status (queued, thinking, decided, failed), decision (riposte, skip, wait), source (agent, rule), justification, counter-ad | V9 |
 | `transcription_cache` | audio hash, provider, result | V2 |
 | `cost_events` | session, service, provider, units, estimated cost | V1 |
 
@@ -186,7 +187,7 @@ HTTP + JSON everywhere, SSE to the front end, BullMQ inside NestJS. Endpoint nam
 | NestJS | Front end | SSE `/events` | V2 (polling allowed in V1) |
 | Front end | Garage | signed URLs (audio, spots) | V2 |
 
-SSE events: `demo.state`, `chunk.ready`, `transcript.words`, `ad.opened`, `ad.closed`, `ad.analyzed`, `alert.new_brand`, `counter_ad.step`, `counter_ad.ready`, `chat.token`, `chat.tool_call`, `agent.event` (V8).
+SSE events: `demo.state`, `chunk.ready`, `transcript.words`, `ad.opened`, `ad.closed`, `ad.analyzed`, `alert.new_brand`, `counter_ad.step`, `counter_ad.ready`, `chat.token`, `chat.tool_call`, `agent.event` (V8), `watch.decision` (V9).
 
 ---
 

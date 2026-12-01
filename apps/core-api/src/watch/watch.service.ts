@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { CounterAdsService, GOALS } from '../counter-ads/counter-ads.service.js';
 import { EventsService } from '../events/events.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { brandKey } from '../analysis/brand-match.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parisTime } from '../read/read.service.js';
 import { isWatched, parisDay, ruleDecision, watchlistOf, type PastRiposte } from './rules.js';
@@ -299,6 +300,40 @@ export class WatchService {
         costUsd: costs.find((x) => x.subjectId === c.id)?._sum.costUsd ?? 0,
         createdAt: c.createdAt,
       })),
+    };
+  }
+
+  /**
+   * V10: a riposte asked from the chat ("Prépare une riposte à la dernière pub Carrefour"):
+   * the latest analysed airing of that competitor (in the session, else anywhere), answered
+   * for the session's persona (else the default one). The spot still waits for human approval.
+   */
+  async chatRiposte(body: { sessionId?: string | null; competitor?: string; goal?: string; format?: number }) {
+    const competitor = body.competitor?.trim();
+    if (!competitor) throw new BadRequestException('competitor is required');
+    const key = brandKey(competitor);
+    const brands = await this.prisma.brand.findMany({ where: { fictional: false, key: { contains: key } }, select: { id: true } });
+    if (!brands.length) throw new NotFoundException(`No ad of ${competitor} was heard`);
+    const where = { brandId: { in: brands.map((b) => b.id) }, status: 'closed' as const, analysisStatus: 'done' as const };
+    const ad =
+      (body.sessionId ? await this.prisma.ad.findFirst({ where: { ...where, sessionId: body.sessionId }, orderBy: { airedAt: 'desc' }, include: { brand: true } }) : null) ??
+      (await this.prisma.ad.findFirst({ where, orderBy: { airedAt: 'desc' }, include: { brand: true } }));
+    if (!ad) throw new NotFoundException(`No analysed ad of ${competitor}`);
+    const session = body.sessionId ? await this.prisma.demoSession.findUnique({ where: { id: body.sessionId } }) : null;
+    const personaId = session?.personaBrandId ?? (await this.defaultPersonaId());
+    if (!personaId) throw new BadRequestException('No fictional advertiser to answer for');
+    const goal = GOALS.includes(body.goal as (typeof GOALS)[number]) ? body.goal! : 'counter_offer';
+    const ca = await this.counterAds.create(ad.id, { brandId: personaId, goal, format: body.format === 20 ? 20 : 30, trigger: 'chat' });
+    await this.audit('chat', 'chat.riposte', `counter_ad:${ca.id}`, { competitor: ad.brand?.name, adId: ad.id });
+    return {
+      counterAdId: ca.id,
+      adId: ad.id,
+      sessionId: ad.sessionId,
+      competitor: ad.brand?.name ?? competitor,
+      station: ad.station,
+      airedAt: parisTime(ad.airedAt),
+      brand: ca.brand.name,
+      status: 'started: the riposte agent is working; the spot will wait for human approval',
     };
   }
 

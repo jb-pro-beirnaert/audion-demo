@@ -111,7 +111,7 @@ export default function App() {
           </section>
         )}
       </main>
-      {chat && <ChatPanel onClose={() => setChat(false)} />}
+      {chat && <ChatPanel onClose={() => setChat(false)} sessionId={sessionId} />}
     </>
   )
 }

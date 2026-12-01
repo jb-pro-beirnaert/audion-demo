@@ -21,11 +21,20 @@ See **every agent of the platform working at once**, and understand what each on
 - A finished session's `agent_events` can be replayed at ×1 / ×5 / ×20.
 
 ## Acceptance criteria
-- [ ] During a session with autopilot on, every agent run appears in the graph within 1 s of its event.
-- [ ] A finished session can be replayed from its stored events.
+- [x] During a session with autopilot on, every agent run appears in the graph within 1 s of its event (events arrive over the session's SSE stream and are applied at once; glows last 1.6 s, hand-offs 1.4 s).
+- [x] A finished session can be replayed from its stored events (×1 / ×5 / ×20; tested on a 103-run session).
+- [x] The chat starts a riposte on request ("Prépare une riposte à la dernière pub Carrefour" → `start_riposte` → counter-ad `trigger = chat`, waiting for approval; the chat shows "Voir la riposte").
 
 ## Open questions
 - [x] Chat starting a riposte → **in** (Jean-Bryce): through core-api, never through the read-only MCP server; the spot still waits for human approval.
 - [x] Analyst escalation → **out** of V10 (Jean-Bryce).
 
 ## Decisions taken during V10
+- **Graph**: 8 nodes — Détecteur → Analyste → Veille → Directeur de création → Vous, with Critique (two arcs: hand-off and verdict), Voix and Chat below. HTML cards over an SVG (edges from card border to card border, animated dashes on a hand-off); the graph keeps a minimum width of 760 px and scrolls sideways below. State in `apps/web/src/controlRoom.ts` (pure): a run counts once, a node "works" while one of its runs is between `started` and `finished`, "just acted" for 1.6 s after an event. Voix lights on the riposte agent's `measure_voice` / `submit_spot`; Vous on a finished riposte. A riposte's incoming edge comes from Veille when a watch `riposte` decision happened in the last 90 s, from Chat when the chat acted in the last 60 s.
+- **Single calls in the graph**: the detector, analyst and chat runs are recorded by core-api when their result arrives (V8), so live they light as they finish; in the replay their `started` (arrival − latency) makes them "work" for the duration of the call.
+- **Activity feed**: the last 8 meaningful events; a detector pass that found nothing is left out (it is most of the traffic).
+- **Agent cards**: static bilingual texts (`apps/web/src/agentCards.ts`: role, kind — single call, looping agent, code, human —, tools, guardrails, why) and the model read from Mastra (`GET /agents/catalog`, proxied by core-api).
+- **Replay**: `GET /sessions/:id/agent-events` (runs and up to 20,000 events, time order); a virtual clock at ×1 / ×5 / ×20 where a silence longer than 1.5 s (real time) is skipped, so a replay never waits on nothing. "Direct" goes back to the live state.
+- **Chat in the session**: the chat sends the session being viewed; its runs are recorded in that session (control room) and a riposte asked from it answers for that session's persona (else the default one), against the competitor's latest analysed airing in the session (else anywhere).
+- **Chat action**: `start_riposte` is a chat-agent tool defined in the agents (not on the MCP server, which keeps its 4 read-only tools) and calls core-api `POST /agents/chat/ripostes`; core-api checks the quota, starts the riposte agent and audits it (`actor = chat`). The chat prompt allows it only when the user explicitly asks.
+- **Chat eval after the prompt change** (`start_riposte` mentioned): 6/7 then 7/7 on a second run — the miss (Lidl offers, `advertiser_history` expected) is not reproduced; the MCP tools and their eval are unchanged.

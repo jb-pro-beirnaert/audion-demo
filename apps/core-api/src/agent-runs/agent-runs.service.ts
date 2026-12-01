@@ -212,6 +212,27 @@ export class AgentRunsService {
     });
   }
 
+  /**
+   * V10: every run of a session and all their events in time order (control room: initial
+   * state and replay). Each event carries its run's agent, parent and subject.
+   */
+  async sessionTimeline(sessionId: string) {
+    const runs = await this.prisma.agentRun.findMany({ where: { sessionId }, orderBy: { startedAt: 'asc' } });
+    const events = await this.prisma.agentEvent.findMany({
+      where: { run: { sessionId } },
+      orderBy: [{ at: 'asc' }, { seq: 'asc' }],
+      take: 20_000,
+    });
+    const byId = new Map(runs.map((r) => [r.id, r]));
+    return {
+      runs,
+      events: events.map((e) => {
+        const r = byId.get(e.runId)!;
+        return { ...this.eventView(e), agent: r.agent, parentRunId: r.parentRunId, subjectType: r.subjectType, subjectId: r.subjectId };
+      }),
+    };
+  }
+
   async get(id: string) {
     const run = await this.prisma.agentRun.findUnique({ where: { id }, include: { events: { orderBy: { seq: 'asc' } } } });
     if (!run) throw new NotFoundException('Unknown agent run');

@@ -26,18 +26,21 @@ export class ChatController {
   ) {}
 
   @Post()
-  async chat(@Body() body: { messages?: ChatMessage[] }, @Res() res: Response) {
+  async chat(@Body() body: { messages?: ChatMessage[]; sessionId?: string }, @Res() res: Response) {
     const messages = (body?.messages ?? [])
       .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
       .slice(-MAX_MESSAGES)
       .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
     if (messages.at(-1)?.role !== 'user') throw new BadRequestException('The last message must be a question from the user');
     await this.quota.consume('chat');
+    const sessionId = /^[0-9a-f-]{36}$/.test(body?.sessionId ?? '') ? body.sessionId! : null;
 
     const upstream = await fetch(`${this.config.getOrThrow<string>('AGENTS_URL')}/chat/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages }),
+      // V10: the session the user is looking at (chat runs are shown in its control room; a
+      // riposte asked from the chat answers for its persona).
+      body: JSON.stringify({ messages, sessionId }),
     }).catch((err: Error) => err);
 
     res.status(200).setHeader('Content-Type', 'text/event-stream');
@@ -70,7 +73,7 @@ export class ChatController {
           if (data.usage) await this.costs.recordTokens('chat', null, data.usage.model, data.usage.inputTokens, data.usage.outputTokens);
           void this.agentRuns.recordCompleted({
             agent: 'chat',
-            sessionId: null,
+            sessionId,
             subject: { type: 'chat', id: 'chat' },
             label: toolCalls ? `Réponse avec ${toolCalls} outil${toolCalls > 1 ? 's' : ''}` : 'Réponse',
             data: { toolCalls },
