@@ -271,6 +271,8 @@ export class FingerprintService {
     });
     if (existing) return;
     const source = spot.sourceAdId ? await this.prisma.ad.findUnique({ where: { id: spot.sourceAdId } }) : null;
+    // A reset deletes the source ad but keeps the fingerprint: the brand still knows the sector.
+    const brand = source?.sector ? null : await this.prisma.brand.findUnique({ where: { id: spot.brandId }, select: { sector: true } });
     const st = await this.prisma.sessionStation.findUnique({
       where: { sessionId_station: { sessionId: chunk.sessionId, station: chunk.station } },
       include: { session: { select: { startedAt: true, createdAt: true } } },
@@ -289,7 +291,7 @@ export class FingerprintService {
         airedAt: new Date(base.getTime() + startMs),
         brandId: spot.brandId,
         analysisStatus: 'done',
-        sector: source?.sector,
+        sector: source?.sector ?? brand?.sector,
         type: source?.type ?? 'spot',
         message: source?.message,
         offer: source?.offer,

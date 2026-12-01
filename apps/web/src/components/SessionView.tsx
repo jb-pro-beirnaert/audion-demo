@@ -74,8 +74,10 @@ export function SessionView({ id }: { id: string }) {
   )
   useEffect(() => player.setChunks(playable), [player, playable])
 
-  const clockMs = clockNow(ingest?.clock ?? session?.clock, now)
   const finished = session?.status === 'done' || session?.mode === 'upload'
+  const lastClock = ingest?.clock ?? session?.clock
+  // A finished session's clock never moves again, whatever its last snapshot says.
+  const clockMs = clockNow(session?.status === 'done' && lastClock ? { ...lastClock, paused: true } : lastClock, now)
   const isLive = session?.mode === 'live'
 
   const listenLive = () => void player.play(finished ? 0 : Math.max(0, clockMs - PLAYBACK_DELAY_MS))

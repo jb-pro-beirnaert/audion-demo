@@ -15,7 +15,7 @@ type Clock struct {
 	since    time.Time
 	speed    float64
 	paused   bool
-	finished bool
+	finished bool // frozen for good: Resume and SetSpeed no longer move it
 }
 
 // ClockState is a snapshot: the position was PositionMs at AtUnixMs (wall clock), and
@@ -66,10 +66,23 @@ func (c *Clock) Pause() {
 func (c *Clock) Resume() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.paused {
+	if c.paused && !c.finished {
 		c.since = c.now()
 		c.paused = false
 	}
+}
+
+// Finish freezes the clock for good once the session is over, at endMs when it is known
+// (the longest station), else where it stands.
+func (c *Clock) Finish(endMs int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rebase()
+	if endMs >= 0 {
+		c.baseMs = float64(endMs)
+	}
+	c.paused = true
+	c.finished = true
 }
 
 func (c *Clock) SetSpeed(speed float64) {

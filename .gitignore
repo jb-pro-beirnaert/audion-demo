@@ -26,6 +26,8 @@ gcp-*.json
 # (MPEG-TS ".ts" not ignored on purpose: it would clash with TypeScript files)
 data/
 recordings/
+# ...but not the core-api module of the same name (code, no audio)
+!apps/core-api/src/recordings/
 # Local Docker volumes (Postgres, Redis, Garage) if bind-mounted
 .volumes/
 

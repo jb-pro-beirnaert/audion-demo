@@ -31,7 +31,7 @@ export class DashboardService {
     const parts: Prisma.Sql[] = [Prisma.sql`a.status = 'closed'`, Prisma.sql`a."airedAt" IS NOT NULL`];
     if (f.sessionId) parts.push(Prisma.sql`a."sessionId" = ${f.sessionId}::uuid`);
     if (f.station) parts.push(Prisma.sql`a.station = ${f.station}`);
-    if (f.sector) parts.push(Prisma.sql`a.sector = ${f.sector}`);
+    if (f.sector) parts.push(Prisma.sql`COALESCE(a.sector, b.sector) = ${f.sector}`);
     if (f.from) parts.push(Prisma.sql`a."airedAt" >= ${new Date(f.from)}`);
     if (f.to) parts.push(Prisma.sql`a."airedAt" < ${new Date(f.to)}`);
     return Prisma.join(parts, ' AND ');
@@ -40,7 +40,7 @@ export class DashboardService {
   async dashboard(f: DashboardFilters) {
     const airings = await this.prisma.$queryRaw<Airing[]>`
       SELECT a.id, a.station, a."airedAt", (a."endMs" - a."startMs")::int AS "durationMs",
-             a."brandId", b.name AS brand, a.sector, a.type::text AS type
+             a."brandId", b.name AS brand, COALESCE(a.sector, b.sector) AS sector, a.type::text AS type
       FROM ads a LEFT JOIN brands b ON b.id = a."brandId"
       WHERE ${this.where(f)}
       ORDER BY a."airedAt"
@@ -48,7 +48,7 @@ export class DashboardService {
 
     // Filter options come from the scope without the station/sector filters themselves.
     const options = await this.prisma.$queryRaw<{ station: string; sector: string | null }[]>`
-      SELECT DISTINCT a.station, a.sector FROM ads a
+      SELECT DISTINCT a.station, COALESCE(a.sector, b.sector) AS sector FROM ads a LEFT JOIN brands b ON b.id = a."brandId"
       WHERE ${this.where({ sessionId: f.sessionId, from: f.from, to: f.to })}`;
 
     const periodFrom = f.from ? new Date(f.from) : airings[0]?.airedAt;

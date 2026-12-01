@@ -137,6 +137,20 @@ func (r *Run) run(ctx context.Context, readers []Reader) {
 		}()
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return
+	}
+	// The audio is over: the clock stops at the end of the longest station.
+	// Live stations have no known duration (0): the clock then stops where it stands.
+	end := int64(-1)
+	r.mu.Lock()
+	for _, st := range r.stations {
+		if st.DurationMs > 0 {
+			end = max(end, st.DurationMs)
+		}
+	}
+	r.mu.Unlock()
+	r.clock.Finish(end)
 	slog.Info("session finished", "session", r.req.SessionID)
 }
 

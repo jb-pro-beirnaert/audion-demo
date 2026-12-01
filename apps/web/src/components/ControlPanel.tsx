@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent } from 'react'
-import { api, type Collection, type DemoState, type Persona } from '../api'
+import { api, PARIS, type Collection, type DemoState, type Persona } from '../api'
 import { useI18n } from '../i18n'
 
 const SPEEDS = [1, 2, 5, 10, 50, 100]
@@ -9,12 +9,23 @@ const MAX_STATIONS = 4
  * Demo control panel (specs/v2): mode (recordings or upload), 1 to 4 stations, speed,
  * start / pause / resume / reset. Calls onStarted with the new session id.
  */
+/** "Enregistrements du 30/11/2026, 11:36 – 13:46" (Paris time), from the stations' files. */
+function recordingSpan(prefix: string, c: Collection, locale: string) {
+  const from = c.stations.flatMap((s) => (s.from ? [new Date(s.from).getTime()] : []))
+  const to = c.stations.flatMap((s) => (s.to ? [new Date(s.to).getTime()] : []))
+  if (!from.length || !to.length) return `${prefix} ${c.collection}`
+  const opts = { timeZone: PARIS } as const
+  const day = new Date(Math.min(...from)).toLocaleDateString(locale, opts)
+  const hm = (ms: number) => new Date(ms).toLocaleTimeString(locale, { ...opts, hour: '2-digit', minute: '2-digit' })
+  return `${prefix} ${day}, ${hm(Math.min(...from))} – ${hm(Math.max(...to))}`
+}
+
 export function ControlPanel(props: {
   demo: DemoState | null
   onStarted: (id: string) => void
   onChanged: () => void
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const { demo, onStarted, onChanged } = props
   const [mode, setMode] = useState<'recordings' | 'upload' | 'live'>('recordings')
   const [liveStations, setLiveStations] = useState<{ name: string; label: string; streamUrl: string | null }[]>([])
@@ -63,7 +74,7 @@ export function ControlPanel(props: {
     api.stations().then((st) => {
       const withStream = st.filter((x) => x.streamUrl)
       setLiveStations(withStream)
-      setLivePicked(withStream.filter((x) => x.name !== 'rmc').slice(0, MAX_STATIONS).map((x) => x.name))
+      setLivePicked(withStream.slice(0, MAX_STATIONS).map((x) => x.name))
     }, (e: Error) => setError(e.message))
   }, [mode, liveStations.length])
 
@@ -192,23 +203,7 @@ export function ControlPanel(props: {
       ) : mode === 'recordings' ? (
         <div className="stack">
           {collections && collections.length === 0 && <p className="muted">{t.noRecordings}</p>}
-          <label className="field">
-            <span>{t.collection}</span>
-            <select
-              value={collection}
-              onChange={(e) => {
-                setCollection(e.target.value)
-                const c = collections?.find((x) => x.collection === e.target.value)
-                setStations(c?.stations.slice(0, MAX_STATIONS).map((s) => s.station) ?? [])
-              }}
-            >
-              {collections?.map((c) => (
-                <option key={c.collection} value={c.collection}>
-                  {c.collection}
-                </option>
-              ))}
-            </select>
-          </label>
+          {current && <p className="muted">{recordingSpan(t.collection, current, lang === 'fr' ? 'fr-FR' : 'en-GB')}</p>}
           <fieldset className="field">
             <legend>
               {t.stations} ({stations.length}/{MAX_STATIONS})

@@ -49,7 +49,7 @@ export class ReadService {
     return {
       status: 'closed',
       analysisStatus: 'done',
-      ...(f.sector ? { sector: f.sector } : {}),
+      ...(f.sector ? { OR: [{ sector: f.sector }, { sector: null, brand: { sector: f.sector } }] } : {}),
       ...(f.station ? { station: f.station.toLowerCase() } : {}),
       ...(brandIds ? { brandId: { in: brandIds } } : {}),
       ...(from || to ? { airedAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}),
@@ -81,7 +81,7 @@ export class ReadService {
         id: a.id,
         brand: a.brand?.name,
         advertiser: a.brand?.advertiser,
-        sector: a.sector,
+        sector: a.sector ?? a.brand?.sector,
         station: a.station,
         airedAt: parisTime(a.airedAt),
         durationS: Math.round((a.endMs - a.startMs) / 1000),
@@ -94,7 +94,7 @@ export class ReadService {
   async shareOfVoice(f: ReadFilters) {
     const all = await this.airings(f);
     const sov = shareOfVoice(
-      all.map((a) => ({ brandId: a.brandId, brand: a.brand?.name ?? null, sector: a.sector, durationMs: a.endMs - a.startMs })),
+      all.map((a) => ({ brandId: a.brandId, brand: a.brand?.name ?? null, sector: a.sector ?? a.brand?.sector ?? null, durationMs: a.endMs - a.startMs })),
     );
     return {
       airings: all.length,

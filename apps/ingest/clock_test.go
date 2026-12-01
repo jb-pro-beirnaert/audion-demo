@@ -72,3 +72,17 @@ func TestIcyTitlesAndSongs(t *testing.T) {
 		t.Fatal("looksLikeSong is wrong")
 	}
 }
+
+func TestClockFinishFreezesAtEnd(t *testing.T) {
+	ft := &fakeTime{t: time.Unix(0, 0)}
+	c := NewClock(100, ft.now)
+	ft.advance(10 * time.Second)
+	c.Finish(900_000)
+	c.Resume()
+	c.SetSpeed(50)
+	ft.advance(time.Hour)
+	s := c.State()
+	if s.PositionMs != 900_000 || !s.Paused {
+		t.Fatalf("state = %+v, want frozen at 900000", s)
+	}
+}
