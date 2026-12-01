@@ -25,6 +25,8 @@ export const mastra = new Mastra({
   server: {
     host: process.env.MASTRA_HOST || 'localhost',
     port: Number(process.env.PORT ?? 4111),
+    // Studio runs in the browser: it must call localhost, not the 0.0.0.0 bind address (browsers block it).
+    studioHost: 'localhost',
     apiRoutes: [chatRoute],
   },
   observability: new Observability({

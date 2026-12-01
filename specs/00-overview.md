@@ -160,6 +160,8 @@ Everything is attached to a demo session, which makes reset simple. Fields are i
 | `brands` | name, advertiser, sector, first detection, fictional or real | V3 |
 | `counter_ads` | target ad, fictional brand, goal, format, angle, tried angles, SSML script, critic notes, spot path, duration, airing recommendation, status, Langfuse trace id | V4 |
 | `audit_log` | actor, action, target, date | V4 |
+| `agent_runs` | session, agent, parent run, subject, status, steps, tool calls, cost, Langfuse trace id | V8 |
+| `agent_events` | run, kind (note, tool_call, tool_result, decision, handoff…), French label, data, date | V8 |
 | `transcription_cache` | audio hash, provider, result | V2 |
 | `cost_events` | session, service, provider, units, estimated cost | V1 |
 
@@ -184,7 +186,7 @@ HTTP + JSON everywhere, SSE to the front end, BullMQ inside NestJS. Endpoint nam
 | NestJS | Front end | SSE `/events` | V2 (polling allowed in V1) |
 | Front end | Garage | signed URLs (audio, spots) | V2 |
 
-SSE events: `demo.state`, `chunk.ready`, `transcript.words`, `ad.opened`, `ad.closed`, `ad.analyzed`, `alert.new_brand`, `counter_ad.step`, `counter_ad.ready`, `chat.token`, `chat.tool_call`.
+SSE events: `demo.state`, `chunk.ready`, `transcript.words`, `ad.opened`, `ad.closed`, `ad.analyzed`, `alert.new_brand`, `counter_ad.step`, `counter_ad.ready`, `chat.token`, `chat.tool_call`, `agent.event` (V8).
 
 ---
 
@@ -262,6 +264,9 @@ Outside the repository: radio recordings on disk, path given by `RADIO_DIR` (rea
 | V5 | [v5-chat-mcp.md](v5-chat-mcp.md) | Talking to the market |
 | V6 | [v6-quality-robustness.md](v6-quality-robustness.md) | Demo ready to send |
 | V7 | [v7-bonus.md](v7-bonus.md) | Extras if time allows |
+| V8 | [v8-riposte-agent.md](v8-riposte-agent.md) | A tool-using riposte agent whose reasoning is shown live; spot and brief to download |
+| V9 | [v9-advertiser-watch.md](v9-advertiser-watch.md) | Seen from Panier Volta: a watch agent decides when to answer a competitor |
+| V10 | [v10-control-room.md](v10-control-room.md) | Every agent working at once, live and in replay |
 
 Minimum presentable: V3. Complete demo: V5. Ideal version to apply with: V6.
 

@@ -4,11 +4,13 @@ import { ChatPanel } from './components/ChatPanel'
 import { ControlPanel } from './components/ControlPanel'
 import { SessionView } from './components/SessionView'
 import { useI18n, type Lang } from './i18n'
+import { THEMES, useTheme } from './theme'
 
 const sessionFromHash = () => /^#\/sessions\/([0-9a-f-]{36})$/.exec(window.location.hash)?.[1] ?? null
 
 export default function App() {
   const { t, lang, setLang } = useI18n()
+  const { theme, setTheme } = useTheme()
   const [sessionId, setSessionId] = useState<string | null>(sessionFromHash)
   const [history, setHistory] = useState<Session[]>([])
   const [demo, setDemo] = useState<DemoState | null>(null)
@@ -54,12 +56,21 @@ export default function App() {
         <button className="primary chat-toggle" aria-pressed={chat} onClick={() => setChat((c) => !c)}>
           💬 {t.chatOpen}
         </button>
-        <div className="lang" role="group" aria-label={t.language}>
-          {(['fr', 'en'] as Lang[]).map((l) => (
-            <button key={l} aria-pressed={lang === l} onClick={() => setLang(l)}>
-              {l.toUpperCase()}
-            </button>
-          ))}
+        <div className="top-controls">
+          <div className="lang" role="group" aria-label={t.theme}>
+            {THEMES.map((th) => (
+              <button key={th} aria-pressed={theme === th} onClick={() => setTheme(th)}>
+                {t[`theme_${th}`]}
+              </button>
+            ))}
+          </div>
+          <div className="lang" role="group" aria-label={t.language}>
+            {(['fr', 'en'] as Lang[]).map((l) => (
+              <button key={l} aria-pressed={lang === l} onClick={() => setLang(l)}>
+                {l.toUpperCase()}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 

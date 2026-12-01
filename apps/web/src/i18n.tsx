@@ -181,6 +181,10 @@ const fr = {
   confidence: 'confiance',
   followPlayback: 'Suivre la lecture',
   language: 'Langue',
+  theme: 'Thème',
+  theme_auto: 'Auto',
+  theme_light: 'Clair',
+  theme_dark: 'Sombre',
   error: 'Erreur',
 }
 
@@ -363,6 +367,10 @@ const en: typeof fr = {
   confidence: 'confidence',
   followPlayback: 'Follow playback',
   language: 'Language',
+  theme: 'Theme',
+  theme_auto: 'Auto',
+  theme_light: 'Light',
+  theme_dark: 'Dark',
   error: 'Error',
 }
 
