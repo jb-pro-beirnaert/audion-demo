@@ -72,6 +72,10 @@ model DemoSession {
   startedAt   DateTime?
   /// Live mode stops on its own at this time (V6).
   plannedEndAt DateTime?
+  /// V9: the fictional advertiser the demo is seen from (brands.fictional = true).
+  personaBrandId String?    @db.Uuid
+  /// V9: the watch agent answers watched competitors on its own (off by default).
+  autopilot   Boolean       @default(false)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -82,6 +86,8 @@ model DemoSession {
   ads           Ad[]
   costEvents    CostEvent[]
   agentRuns     AgentRun[]
+  watchDecisions WatchDecision[]
+  persona       Brand?        @relation("SessionPersona", fields: [personaBrandId], references: [id], onDelete: SetNull)
 
   @@map("demo_sessions")
 }
@@ -270,6 +276,8 @@ model Brand {
   createdAt        DateTime  @default(now())
   ads              Ad[]
   counterAds       CounterAd[]
+  /// V9: sessions seen from this fictional brand.
+  personaSessions  DemoSession[] @relation("SessionPersona")
 
   @@map("brands")
 }
@@ -321,6 +329,8 @@ model CounterAd {
   mediaPlan       Json?
   /// V8: agent run of the current attempt (agent_runs.id).
   agentRunId      String?         @db.Uuid
+  /// V9: who asked for it: user (ad card), watch (watch agent), chat (V10).
+  trigger         String          @default("user")
   langfuseTraceId String?
   error           String?
   createdAt       DateTime        @default(now())
@@ -476,4 +486,33 @@ model AgentEvent {
 
   @@index([runId, seq])
   @@map("agent_events")
+}
+
+/// V9: a decision of the watch agent (or of its code rules) about a watched competitor ad.
+model WatchDecision {
+  id            String      @id @default(uuid()) @db.Uuid
+  sessionId     String      @db.Uuid
+  adId          String      @db.Uuid
+  /// Persona brand (fictional) the decision is taken for.
+  personaBrandId String     @db.Uuid
+  /// Competitor brand name (as analysed).
+  competitor    String
+  /// thinking | decided | failed
+  status        String      @default("thinking")
+  /// riposte | skip | wait (null while thinking)
+  decision      String?
+  /// agent (watch agent) or rule (code guardrail, no AI)
+  source        String      @default("agent")
+  /// French justification.
+  justification String?
+  goal          String?
+  format        Int?
+  counterAdId   String?     @db.Uuid
+  agentRunId    String?     @db.Uuid
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  session       DemoSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("watch_decisions")
 }

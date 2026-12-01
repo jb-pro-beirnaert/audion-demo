@@ -6,7 +6,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: 
 const pct = (x: number) => `${Math.round(x * 100)} %`
 
 /** Who advertises what, where and when (specs/v3): share of voice, airing timeline, alerts. */
-export function Dashboard(props: { sessionId: string; version: number }) {
+/** persona (V9): its watched sectors come first and its watched brands are marked. */
+export function Dashboard(props: { sessionId: string; version: number; persona?: { name: string; sectors: string[]; brands: string[] } | null }) {
   const { t, sector: sectorName } = useI18n()
   const [scope, setScope] = useState<'session' | 'all'>('session')
   const [filters, setFilters] = useState<DashboardFilters>({})
@@ -95,7 +96,7 @@ export function Dashboard(props: { sessionId: string; version: number }) {
           </section>
 
           <div className="columns">
-            <ShareOfVoice data={data} />
+            <ShareOfVoice data={data} persona={props.persona ?? null} />
             <section className="card">
               <h3>{t.alerts}</h3>
               {data.alerts.length === 0 ? (
@@ -126,18 +127,23 @@ export function Dashboard(props: { sessionId: string; version: number }) {
 }
 
 /** Share of voice: per sector, each brand's share of the sector's ad time (bars in the sector's colour). */
-function ShareOfVoice({ data }: { data: Data }) {
+function ShareOfVoice({ data, persona }: { data: Data; persona: { name: string; sectors: string[]; brands: string[] } | null }) {
   const { t, sector: sectorName } = useI18n()
+  const key = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const watchedBrands = new Set((persona?.brands ?? []).map(key))
+  const watchedSector = (sector: string) => persona?.sectors.includes(sector) ?? false
+  const sectors = [...data.shareOfVoice].sort((a, b) => Number(watchedSector(b.sector)) - Number(watchedSector(a.sector)))
   return (
     <section className="card">
       <h3>{t.shareOfVoice}</h3>
       <p className="muted">{t.sovHint}</p>
       {data.shareOfVoice.length === 0 && <p className="muted">{t.noData}</p>}
       <div className="sov">
-        {data.shareOfVoice.map((s) => (
-          <div key={s.sector} className="sov-sector">
+        {sectors.map((s) => (
+          <div key={s.sector} className={`sov-sector ${watchedSector(s.sector) ? 'watched' : ''}`}>
             <h4>
               <i style={{ background: sectorColor(s.sector) }} aria-hidden /> {sectorName(s.sector)}
+              {watchedSector(s.sector) && persona && <span className="competitor-tag">{t.yourMarket}</span>}
               <span className="muted">
                 {' '}
                 · {s.airings} {t.airings.toLowerCase()} · {formatTime(s.durationMs)}
@@ -147,7 +153,9 @@ function ShareOfVoice({ data }: { data: Data }) {
               <tbody>
                 {s.brands.map((b) => (
                   <tr key={b.brand} title={`${b.brand}: ${b.airings} ${t.airings.toLowerCase()}, ${formatTime(b.durationMs)}, ${pct(b.share)}`}>
-                    <th scope="row">{b.brand}</th>
+                    <th scope="row" className={watchedBrands.has(key(b.brand)) ? 'watched-brand' : ''}>
+                      {b.brand}
+                    </th>
                     <td className="bar-cell">
                       <span style={{ width: `${Math.max(2, b.share * 100)}%`, background: sectorColor(s.sector) }} />
                     </td>

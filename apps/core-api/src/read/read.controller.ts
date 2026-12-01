@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
+import { WatchService } from '../watch/watch.service.js';
 import { ReadService, type ReadFilters } from './read.service.js';
 
 /** Only the MCP server may call the read API (x-read-token = READ_API_TOKEN). */
@@ -32,7 +33,10 @@ export class ReadTokenGuard implements CanActivate {
 @Controller('read')
 @UseGuards(ReadTokenGuard)
 export class ReadController {
-  constructor(private readonly read: ReadService) {}
+  constructor(
+    private readonly read: ReadService,
+    private readonly watch: WatchService,
+  ) {}
 
   @Get('ads')
   ads(@Query() q: ReadFilters) {
@@ -47,6 +51,13 @@ export class ReadController {
   @Get('advertiser-history')
   advertiserHistory(@Query() q: ReadFilters) {
     return this.read.advertiserHistory(q);
+  }
+
+  /** V9 (watch agent): ripostes already decided in a session, and the day's budget. */
+  @Get('ripostes')
+  async ripostes(@Query('sessionId', ParseUUIDPipe) sessionId: string) {
+    const ripostes = await this.watch.readRipostes(sessionId);
+    return { ripostes, budget: { used: ripostes.length, limit: this.watch.dailyBudget() } };
   }
 
   @Get('ads/:id/transcript')

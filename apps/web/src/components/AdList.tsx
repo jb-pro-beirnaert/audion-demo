@@ -19,6 +19,8 @@ export function AdList(props: {
   onSeek: (station: string, ms: number) => void
   onReplay: (ad: Ad) => void
   onCounterAd: (ad: Ad) => void
+  /** V9: ads of a competitor the persona watches are marked. */
+  isCompetitor?: (ad: Ad) => boolean
 }) {
   const { t, sector: sectorName } = useI18n()
   const { ads, words, airedAtBase, station, currentMs, config, onSeek, onReplay, onCounterAd } = props
@@ -47,7 +49,7 @@ export function AdList(props: {
         const detectorTrace = traceUrl(config, ad.langfuseTraceId)
         const analystTrace = traceUrl(config, ad.analysisTraceId)
         return (
-          <li key={ad.id} className={`ad-item c${i % 6}${playing ? ' playing' : ''}`}>
+          <li key={ad.id} className={`ad-item c${i % 6}${playing ? ' playing' : ''}${props.isCompetitor?.(ad) ? ' competitor' : ''}`}>
             <button className="ad-card" onClick={() => onSeek(ad.station, ad.startMs)}>
               <span className="ad-head">
                 <span className="station-tag">{ad.station.toUpperCase()}</span>
@@ -58,6 +60,7 @@ export function AdList(props: {
                     {t.ad} {i + 1}
                   </strong>
                 )}
+                {props.isCompetitor?.(ad) && <span className="competitor-tag">{t.competitorTag}</span>}
                 {ad.sector && (
                   <span className="sector">
                     <i style={{ background: sectorColor(ad.sector) }} aria-hidden />

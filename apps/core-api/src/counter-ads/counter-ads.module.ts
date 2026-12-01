@@ -7,5 +7,6 @@ import { CounterAdsService } from './counter-ads.service.js';
   imports: [CostsModule],
   controllers: [CounterAdsController],
   providers: [CounterAdsService],
+  exports: [CounterAdsService],
 })
 export class CounterAdsModule {}

@@ -18,7 +18,9 @@ export class DemoController {
   @Post('start')
   @HttpCode(200)
   start(@Body() body: StartRecordings & { mode?: 'recordings' | 'live'; maxMinutes?: number }) {
-    return body?.mode === 'live' ? this.demo.startLive(body.stations, Number(body.maxMinutes) || undefined) : this.demo.startRecordings(body);
+    return body?.mode === 'live'
+      ? this.demo.startLive(body.stations, Number(body.maxMinutes) || undefined, body.personaBrandId)
+      : this.demo.startRecordings(body);
   }
 
   /** Known stations and their stream URL (live mode). */

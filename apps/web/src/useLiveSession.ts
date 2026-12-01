@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type Ad, type ChunkInfo, type IngestState, type NewBrandAlert, type Session, type WordTuple } from './api'
+import { api, type Ad, type ChunkInfo, type CounterAd, type IngestState, type NewBrandAlert, type Session, type WatchDecision, type WordTuple } from './api'
 
 export type LiveSession = {
   session: Session | null
@@ -12,6 +12,11 @@ export type LiveSession = {
   adVersion: number
   /** Bumped on every counter-ad step, per counter-ad: its panel refetches on it. */
   counterAdVersion: Record<string, number>
+  /** V9: watch decisions received live (newest first) and watch ripostes ready for approval. */
+  watch: WatchDecision[]
+  ready: { counterAdId: string; adId: string; competitor: string | null }[]
+  /** Bumped on every watch decision or counter-ad change: the "Ripostes" page refreshes on it. */
+  riposteVersion: number
   error: string | null
   deleted: boolean
 }
@@ -36,6 +41,9 @@ export function useLiveSession(id: string): LiveSession {
     alerts: [],
     adVersion: 0,
     counterAdVersion: {},
+    watch: [],
+    ready: [],
+    riposteVersion: 0,
     error: null,
     deleted: false,
   })
@@ -118,10 +126,17 @@ export function useLiveSession(id: string): LiveSession {
     on<Ad>('ad.analyzed', upsertAd)
     const bumpCounterAd = (d: { counterAdId?: string; id?: string }) => {
       const key = d.counterAdId ?? d.id
-      if (key) set((s) => ({ ...s, counterAdVersion: { ...s.counterAdVersion, [key]: (s.counterAdVersion[key] ?? 0) + 1 } }))
+      if (key) set((s) => ({ ...s, counterAdVersion: { ...s.counterAdVersion, [key]: (s.counterAdVersion[key] ?? 0) + 1 }, riposteVersion: s.riposteVersion + 1 }))
     }
     on<{ counterAdId: string }>('counter_ad.step', bumpCounterAd)
     on<{ id: string }>('counter_ad.ready', bumpCounterAd)
+    on<CounterAd & { trigger?: string; ad?: { brand?: { name: string } | null } }>('counter_ad.ready', (c) => {
+      if (c.trigger !== 'watch') return
+      set((s) => ({ ...s, ready: [{ counterAdId: c.id, adId: c.adId, competitor: null }, ...s.ready.filter((r) => r.counterAdId !== c.id)].slice(0, 5) }))
+    })
+    on<WatchDecision>('watch.decision', (d) =>
+      set((s) => ({ ...s, watch: [d, ...s.watch.filter((w) => w.id !== d.id)].slice(0, 30), riposteVersion: s.riposteVersion + 1 })),
+    )
     // V8: an agent working on a counter-ad (riposte agent, critic) refreshes its panel.
     on<{ run?: { subjectType: string | null; subjectId: string | null } }>('agent.event', (d) => {
       if (d.run?.subjectType === 'counter_ad' && d.run.subjectId) bumpCounterAd({ counterAdId: d.run.subjectId })

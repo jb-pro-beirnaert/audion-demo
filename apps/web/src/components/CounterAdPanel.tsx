@@ -12,7 +12,7 @@ const STEPS = ['context', 'strategy', 'copy', 'critic', 'voice', 'approval'] as 
  * Agent mode (V8): the riposte agent's reasoning on the left, live; its result on the right.
  * Steps are shown live (counter_ad.step and agent.event over SSE bump `version`, the panel refetches).
  */
-export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>; onClose: () => void }) {
+export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>; onClose: () => void; personaBrandId?: string | null }) {
   const { t, sector: sectorName } = useI18n()
   const { ad, version, onClose } = props
   const [brands, setBrands] = useState<FictionalBrand[]>([])
@@ -31,11 +31,11 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
   useEffect(() => {
     api.fictionalBrands().then((b) => {
       setBrands(b)
-      // Prefer a fictional brand of the competitor's sector.
-      setBrandId((b.find((x) => x.sector === ad.sector) ?? b[0])?.id ?? '')
+      // Prefer the persona (V9), else a fictional brand of the competitor's sector.
+      setBrandId((b.find((x) => x.id === props.personaBrandId) ?? b.find((x) => x.sector === ad.sector) ?? b[0])?.id ?? '')
     }, (e: Error) => setError(e.message))
     api.counterAdsFor(ad.id).then((list) => list[0] && setCa(list[0]), () => undefined)
-  }, [ad.id, ad.sector])
+  }, [ad.id, ad.sector, props.personaBrandId])
 
   const caVersion = ca ? (version[ca.id] ?? 0) : 0
   const caId = ca?.id

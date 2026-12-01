@@ -24,7 +24,56 @@ export type Session = {
   stations: SessionStation[]
   detectorState?: { station: string; settledMs: number; continuousMs: number; finished: boolean }[]
   estimatedCostUsd?: number
+  /** V9: the fictional advertiser the demo is seen from, and its autopilot. */
+  personaBrandId?: string | null
+  persona?: Persona | null
+  autopilot?: boolean
 }
+
+export type Watchlist = { sectors: string[]; brands: string[]; default?: boolean }
+
+/** V9: a fictional advertiser with its watchlist. */
+export type Persona = Brand & { profile: { positioning: string; products: string[]; tone: string; watch?: Watchlist } | null; watch?: Watchlist | null }
+
+/** V9: a decision of the watch agent (or of its code rules) on a watched competitor's ad. */
+export type WatchDecision = {
+  id: string
+  sessionId: string
+  adId: string
+  competitor: string
+  status: 'queued' | 'thinking' | 'decided' | 'failed'
+  decision: 'riposte' | 'skip' | 'wait' | null
+  source: 'agent' | 'rule'
+  justification: string | null
+  goal: string | null
+  format: number | null
+  counterAdId: string | null
+  agentRunId: string | null
+  createdAt: string
+  ad: { station: string; airedAt: string | null; offer: string | null; message: string | null; sector: string | null } | null
+}
+
+export type RiposteRow = {
+  id: string
+  adId: string
+  status: CounterAd['status']
+  trigger: 'user' | 'watch' | 'chat'
+  mode: 'agent' | 'pipeline'
+  format: number
+  goal: string
+  angle: { title: string; idea: string } | null
+  mediaPlan: CounterAd['mediaPlan']
+  durationS: number | null
+  brand: string
+  competitor: string | null
+  station: string
+  airedAt: string | null
+  offer: string | null
+  costUsd: number
+  createdAt: string
+}
+
+export type Ripostes = { persona: Persona | null; budget: { used: number; limit: number }; decisions: WatchDecision[]; counterAds: RiposteRow[] }
 
 export type IngestState = {
   state: 'idle' | 'preparing' | 'running' | 'paused' | 'finished'
@@ -233,9 +282,15 @@ export const api = {
     fetch(`/api/sessions/${id}/stations/${station}/chunks`).then((r) => json<ChunkInfo[]>(r)),
   recordings: () => fetch('/api/recordings').then((r) => json<Collection[]>(r)),
   demoState: () => fetch('/api/demo/state').then((r) => json<DemoState>(r)),
-  start: (collection: string, stations: string[], speed: number) =>
-    post<DemoState>('/demo/start', { collection, stations, speed }),
-  startLive: (stations: string[]) => post<DemoState>('/demo/start', { mode: 'live', stations }),
+  start: (collection: string, stations: string[], speed: number, personaBrandId?: string) =>
+    post<DemoState>('/demo/start', { collection, stations, speed, personaBrandId }),
+  startLive: (stations: string[], personaBrandId?: string) => post<DemoState>('/demo/start', { mode: 'live', stations, personaBrandId }),
+  personas: () => fetch('/api/personas').then((r) => json<Persona[]>(r)),
+  updateWatch: (sessionId: string, body: { autopilot?: boolean; personaBrandId?: string }) =>
+    fetch(`/api/sessions/${sessionId}/watch`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) =>
+      json<{ autopilot: boolean; personaBrandId: string | null; persona: Persona | null }>(r),
+    ),
+  ripostes: (sessionId: string) => fetch(`/api/sessions/${sessionId}/ripostes`).then((r) => json<Ripostes>(r)),
   stations: () => fetch('/api/demo/stations').then((r) => json<{ name: string; label: string; streamUrl: string | null }[]>(r)),
   resetAll: () => post<{ reset: string[]; ms: number }>('/demo/reset', { all: true }),
   behindTheScenes: (sessionId?: string) =>

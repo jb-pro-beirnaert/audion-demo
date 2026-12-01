@@ -22,6 +22,7 @@ import { ChatModule } from './chat/chat.module.js';
 import { BehindTheScenesModule } from './behind-the-scenes/behind-the-scenes.module.js';
 import { QuotaModule } from './quota/quota.module.js';
 import { AgentRunsModule } from './agent-runs/agent-runs.module.js';
+import { WatchModule } from './watch/watch.module.js';
 
 /** Modules shared by the API (main.ts) and the worker (worker.ts). */
 export const sharedImports = [
@@ -39,6 +40,7 @@ export const sharedImports = [
   CostsModule,
   QuotaModule,
   AgentRunsModule,
+  WatchModule,
 ];
 
 /** HTTP API: no queue processor here (they run in the worker). */

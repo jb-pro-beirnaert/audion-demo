@@ -18,7 +18,7 @@ export class CounterAdsController {
     @Param('id', ParseUUIDPipe) adId: string,
     @Body() body: { brandId?: string; goal?: string; format?: number; voice?: Voice },
   ) {
-    return this.counterAds.create(adId, { ...body, format: Number(body?.format) });
+    return this.counterAds.create(adId, { brandId: body?.brandId, goal: body?.goal, voice: body?.voice, format: Number(body?.format), trigger: 'user' });
   }
 
   @Get('ads/:id/counter-ads')

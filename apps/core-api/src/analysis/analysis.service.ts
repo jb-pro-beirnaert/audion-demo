@@ -4,6 +4,7 @@ import type { Queue } from 'bullmq';
 import { FINGERPRINT_QUEUE, type FingerprintJob } from '../queue/queues.js';
 import { ConfigService } from '@nestjs/config';
 import { AgentRunsService } from '../agent-runs/agent-runs.service.js';
+import { WatchService } from '../watch/watch.service.js';
 import { CostsService } from '../costs/costs.service.js';
 import { EventsService } from '../events/events.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -51,6 +52,7 @@ export class AnalysisService {
     private readonly events: EventsService,
     private readonly costs: CostsService,
     private readonly agentRuns: AgentRunsService,
+    private readonly watch: WatchService,
     @InjectQueue(FINGERPRINT_QUEUE) private readonly fingerprints: Queue<FingerprintJob>,
   ) {}
 
@@ -167,6 +169,8 @@ export class AnalysisService {
       cb.result.usage.latencyMs,
     );
     this.events.emit('ad.analyzed', ad.sessionId, updated);
+    // V9: a watched competitor may be answered by the watch agent.
+    void this.watch.consider(ad.id);
     void this.agentRuns.recordCompleted({
       agent: 'analyst',
       sessionId: ad.sessionId,

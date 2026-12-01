@@ -1,8 +1,7 @@
-import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { AgentRun, type RunUsage } from '../agent-events';
+import { readCore, reportedTools } from '../reported-tools';
 import { COUNTER_AD_MODEL, riposteAgent } from '../agents/counter-ad';
-import { required } from '../env';
 import { bufferDurationS } from './audio';
 import { checkNotes, checkScript, ssmlText } from './checks';
 import { budgetRefusal, overTokenCap, scriptId, submissionReasons } from './guardrails';
@@ -67,15 +66,6 @@ export type RiposteResult = {
 const fr = (x: number, digits = 1) => x.toFixed(digits).replace('.', ',');
 const wrapSpeak = (ssml: string) => (ssml.trim().startsWith('<speak') ? ssml.trim() : `<speak>${ssml.trim()}</speak>`);
 
-/** GET on core-api's read API (the one behind the MCP server: read-only, token-protected). */
-async function readCore<T>(path: string): Promise<T> {
-  const res = await fetch(`${process.env.CORE_API_URL ?? 'http://localhost:3000'}/read${path}`, {
-    headers: { 'x-read-token': required('READ_API_TOKEN') },
-  });
-  if (!res.ok) throw new Error(`read API ${path}: HTTP ${res.status}`);
-  return (await res.json()) as T;
-}
-
 type History = {
   airings: number;
   byStation: Record<string, number>;
@@ -132,59 +122,13 @@ export async function runRiposteAgent(
   let accepted: RiposteResult | null = null;
   let traceId: string | undefined;
 
-  const used = new Map<string, number>();
   const ttsUsage = (characters: number) => {
     if (!characters) return;
     const p = speechProvider();
     pending.push({ service: 'tts', model: `${p.name}/${p.voice}`, inputTokens: 0, outputTokens: 0, characters });
   };
 
-  /** Wraps a tool: shows its "why" note, its call and a one-line result; errors go back to the agent. */
-  function tool<S extends z.ZodRawShape>(def: {
-    id: string;
-    description: string;
-    input: S;
-    call: (args: z.infer<z.ZodObject<S>>) => string;
-    /** Extra data shown with the call (e.g. the draft being checked). */
-    callData?: (args: z.infer<z.ZodObject<S>>) => Record<string, unknown>;
-    kind?: 'tool_call' | 'handoff';
-    /** Research tools return the same data every time: calling them again is refused. */
-    once?: boolean;
-    execute: (args: z.infer<z.ZodObject<S>>) => Promise<{ result: unknown; summary: string; data?: Record<string, unknown> }>;
-  }) {
-    return createTool({
-      id: def.id,
-      description: def.description,
-      inputSchema: z.object({
-        why: z.string().describe('one short French sentence: what you do now and why (shown live to the user)'),
-        ...def.input,
-      }),
-      // Validated by inputSchema: `why` plus the tool's own fields.
-      execute: async (raw: unknown) => {
-        const args = raw as { why: string } & z.infer<z.ZodObject<S>>;
-        // `call` pairs a note, its tool call and its result (the model may call tools in parallel).
-        const call = ++stats.toolCalls;
-        const uses = (used.get(def.id) ?? 0) + 1;
-        used.set(def.id, uses);
-        void run.emit('note', args.why.slice(0, 280), { call }, takeUsage());
-        void run.emit(def.kind ?? 'tool_call', def.call(args), { tool: def.id, call, ...(def.callData?.(args) ?? {}) });
-        try {
-          if (def.once && uses > 1) {
-            const refused = 'Déjà consulté : ce résultat ne change pas, utilise celui que tu as et avance.';
-            void run.emit('tool_result', refused, { tool: def.id, call, error: true });
-            return { refused };
-          }
-          const out = await def.execute(args);
-          void run.emit('tool_result', out.summary, { tool: def.id, call, ...(out.data ?? {}) }, takeUsage());
-          return out.result;
-        } catch (err) {
-          const message = (err as Error).message.slice(0, 300);
-          void run.emit('tool_result', `Erreur : ${message}`, { tool: def.id, call, error: true });
-          return { error: message };
-        }
-      },
-    });
-  }
+  const { tool, calls } = reportedTools(run, takeUsage);
 
   const tools = {
     ad_transcript: tool({
@@ -481,6 +425,7 @@ export async function runRiposteAgent(
       providerOptions: { openai: { reasoningEffort: 'none' } },
       onStepFinish: (step) => {
         stats.steps++;
+        stats.toolCalls = calls();
         const inTok = step.usage?.inputTokens ?? 0;
         const outTok = step.usage?.outputTokens ?? 0;
         stats.inputTokens += inTok;
@@ -509,6 +454,7 @@ export async function runRiposteAgent(
     await run.flush();
     throw new Error(`Riposte agent stopped: ${why}`);
   }
+  stats.toolCalls = calls();
   done.stats = { ...stats, latencyMs: Date.now() - started };
   void run.emit('finished', 'Riposte prête', { stats: done.stats }, takeUsage(), traceId);
   await run.flush();

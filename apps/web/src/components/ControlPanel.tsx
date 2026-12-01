@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent } from 'react'
-import { api, type Collection, type DemoState } from '../api'
+import { api, type Collection, type DemoState, type Persona } from '../api'
 import { useI18n } from '../i18n'
 
 const SPEEDS = [1, 2, 5, 10, 50, 100]
@@ -34,6 +34,16 @@ export function ControlPanel(props: {
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [personas, setPersonas] = useState<Persona[]>([])
+  const [personaId, setPersonaId] = useState('')
+
+  // V9: the demo is seen from a fictional advertiser (the default persona first).
+  useEffect(() => {
+    api.personas().then((p) => {
+      setPersonas(p)
+      setPersonaId((id) => id || p[0]?.id || '')
+    }, () => undefined)
+  }, [])
 
   useEffect(() => {
     api.recordings().then(
@@ -120,6 +130,19 @@ export function ControlPanel(props: {
         </div>
       )}
 
+      {personas.length > 0 && (
+        <label className="field persona-pick">
+          <span>{t.youAre}</span>
+          <select value={personaId} onChange={(e) => setPersonaId(e.target.value)}>
+            {personas.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={mode === 'recordings'} onClick={() => setMode('recordings')}>
           {t.recordingsTab}
@@ -158,7 +181,7 @@ export function ControlPanel(props: {
             disabled={livePicked.length === 0 || busy}
             onClick={() =>
               run(async () => {
-                const d = await api.startLive(livePicked)
+                const d = await api.startLive(livePicked, personaId || undefined)
                 if (d.session) onStarted(d.session.id)
               })
             }
@@ -214,7 +237,7 @@ export function ControlPanel(props: {
             disabled={!collection || stations.length === 0 || busy}
             onClick={() =>
               run(async () => {
-                const d = await api.start(collection, stations, speed)
+                const d = await api.start(collection, stations, speed, personaId || undefined)
                 if (d.session) onStarted(d.session.id)
               })
             }

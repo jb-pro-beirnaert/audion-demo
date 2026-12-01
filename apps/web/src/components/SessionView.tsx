@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { airedAt, api, clockNow, formatTime, sectorColor, type Ad } from '../api'
+import { airedAt, api, clockNow, formatTime, sectorColor, type Ad, type Session } from '../api'
 import { useI18n } from '../i18n'
 import { ChunkPlayer } from '../player'
 import { useLiveSession } from '../useLiveSession'
@@ -7,7 +7,9 @@ import { AdList } from './AdList'
 import { BehindTheScenes } from './BehindTheScenes'
 import { CounterAdPanel } from './CounterAdPanel'
 import { Dashboard } from './Dashboard'
+import { RipostesView } from './RipostesView'
 import { Transcript } from './Transcript'
+import { PersonaBar, WatchFeed } from './WatchBar'
 
 /** The player runs this far behind processing, so ads are highlighted as you hear them. */
 const PLAYBACK_DELAY_MS = 45_000
@@ -16,13 +18,15 @@ const PLAYBACK_DELAY_MS = 45_000
 export function SessionView({ id }: { id: string }) {
   const { t, sector: sectorName } = useI18n()
   const live = useLiveSession(id)
-  const [view, setView] = useState<'live' | 'dashboard' | 'bts'>('live')
+  const [view, setView] = useState<'live' | 'ripostes' | 'dashboard' | 'bts'>('live')
+  const [patch, setPatch] = useState<Partial<Session>>({})
   const [counterFor, setCounterFor] = useState<Ad | null>(null)
   const [config, setConfig] = useState<{ langfuseBaseUrl: string; langfuseProjectId: string | null } | null>(null)
   useEffect(() => {
     api.config().then(setConfig, () => setConfig(null))
   }, [])
-  const { session, ingest, words, ads, chunks } = live
+  const { ingest, words, ads, chunks } = live
+  const session = useMemo(() => (live.session ? { ...live.session, ...patch } : null), [live.session, patch])
   const [station, setStation] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [heardMs, setHeardMs] = useState<number | null>(null)
@@ -96,6 +100,12 @@ export function SessionView({ id }: { id: string }) {
     return <section className="card">{live.error ? <p className="error">{live.error}</p> : <p className="muted">…</p>}</section>
 
   const stationAds = ads.filter((a) => a.station === current)
+  // V9: ads of a competitor the persona watches (listed brand, any spelling, or watched sector).
+  const watch = session.persona?.watch ?? session.persona?.profile?.watch ?? null
+  const keyOf = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const watchedKeys = new Set((watch?.brands ?? []).map(keyOf))
+  const isCompetitor = (ad: Ad) =>
+    Boolean(watch && ad.brand && !ad.brand.fictional && (watchedKeys.has(keyOf(ad.brand.name)) || (ad.sector && watch.sectors.includes(ad.sector))))
   const progress = (st: string) => {
     const list = chunks[st] ?? []
     const done = list.filter((c) => c.status !== 'pending').length
@@ -121,6 +131,7 @@ export function SessionView({ id }: { id: string }) {
         </div>
         <span className={`pill ${session.status}`}>{t[`status_${session.status}`]}</span>
         {session.error && <p className="error">{session.error}</p>}
+        <PersonaBar session={session} onChange={(p) => setPatch((x) => ({ ...x, ...p }))} />
 
         <div className="station-tabs" role="tablist">
           {session.stations.map((s) => {
@@ -167,9 +178,15 @@ export function SessionView({ id }: { id: string }) {
         </div>
       )}
 
+      <WatchFeed decisions={live.watch} ready={live.ready} ads={ads} onOpen={setCounterFor} />
+
       <div className="tabs view-tabs" role="tablist">
         <button role="tab" aria-selected={view === 'live'} onClick={() => setView('live')}>
           {t.viewLive}
+        </button>
+        <button role="tab" aria-selected={view === 'ripostes'} onClick={() => setView('ripostes')}>
+          {t.viewRipostes}
+          {live.watch.some((w) => w.status === 'thinking') && <span className="tab-dot" aria-hidden />}
         </button>
         <button role="tab" aria-selected={view === 'dashboard'} onClick={() => setView('dashboard')}>
           {t.viewDashboard}
@@ -184,13 +201,20 @@ export function SessionView({ id }: { id: string }) {
           ad={ads.find((a) => a.id === counterFor.id) ?? counterFor}
           version={live.counterAdVersion}
           onClose={() => setCounterFor(null)}
+          personaBrandId={session.personaBrandId}
         />
       )}
 
-      {view === 'bts' ? (
+      {view === 'ripostes' ? (
+        <RipostesView sessionId={id} version={live.riposteVersion} ads={ads} onOpen={setCounterFor} />
+      ) : view === 'bts' ? (
         <BehindTheScenes sessionId={id} version={live.adVersion} config={config} />
       ) : view === 'dashboard' ? (
-        <Dashboard sessionId={id} version={live.adVersion} />
+        <Dashboard
+          sessionId={id}
+          version={live.adVersion}
+          persona={session.persona && watch ? { name: session.persona.name, sectors: watch.sectors, brands: watch.brands } : null}
+        />
       ) : (
       <div className="columns">
         <section className="card">
@@ -228,6 +252,7 @@ export function SessionView({ id }: { id: string }) {
             onSeek={seek}
             onReplay={(ad) => void replay(ad)}
             onCounterAd={setCounterFor}
+            isCompetitor={isCompetitor}
           />
         </section>
       </div>

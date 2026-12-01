@@ -91,7 +91,7 @@ export class CounterAdsService {
     return rows.map((r) => ({ ...r, id: r.id.toString() })); // BigInt is not JSON
   }
 
-  async create(adId: string, body: { brandId?: string; goal?: string; format?: number; voice?: Voice }) {
+  async create(adId: string, body: { brandId?: string; goal?: string; format?: number; voice?: Voice; trigger?: 'user' | 'watch' | 'chat' }) {
     const ad = await this.prisma.ad.findUnique({ where: { id: adId }, include: { brand: true } });
     if (!ad) throw new NotFoundException('Unknown ad');
     if (ad.status !== 'closed' || !ad.brand) throw new ConflictException('The ad must be closed and analysed first');
@@ -107,10 +107,11 @@ export class CounterAdsService {
         brandId: brand.id,
         goal: body.goal!,
         format: body.format,
+        trigger: body.trigger ?? 'user',
         voice: (body.voice ?? DEFAULT_VOICE) as Prisma.InputJsonValue,
       },
     });
-    await this.audit('counter_ad.requested', counterAd.id, { adId, brand: brand.name, goal: body.goal, format: body.format });
+    await this.audit('counter_ad.requested', counterAd.id, { adId, brand: brand.name, goal: body.goal, format: body.format, trigger: body.trigger ?? 'user' });
     await this.start(counterAd.id);
     return this.get(counterAd.id);
   }

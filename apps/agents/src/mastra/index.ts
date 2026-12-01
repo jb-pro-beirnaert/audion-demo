@@ -10,13 +10,15 @@ import { chatRoute } from './chat/route';
 import { adAnalysisWorkflow } from './workflows/ad-analysis';
 import { adDetectionWorkflow } from './workflows/ad-detection';
 import { counterAdWorkflow } from './workflows/counter-ad';
+import { watchWorkflow } from './workflows/watch';
+import { watchAgent } from './watch/watch';
 
 // Traces go to Langfuse ("dev" project) when its keys are set; nowhere else.
 const langfuse = process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY;
 
 export const mastra = new Mastra({
-  agents: { adDetector, adAnalyst, strategist, copywriter, critic, riposteAgent, chatAgent },
-  workflows: { adDetectionWorkflow, adAnalysisWorkflow, counterAdWorkflow },
+  agents: { adDetector, adAnalyst, strategist, copywriter, critic, riposteAgent, watchAgent, chatAgent },
+  workflows: { adDetectionWorkflow, adAnalysisWorkflow, counterAdWorkflow, watchWorkflow },
   // Workflow run state only (LibSQL file, in a Docker volume under Compose).
   storage: new LibSQLStore({
     id: 'mastra-storage',

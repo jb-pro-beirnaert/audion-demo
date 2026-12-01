@@ -17,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { DETECTION_TICK_QUEUE, TRANSCRIPTION_QUEUE } from '../queue/queues.js';
 import { RecordingsService } from '../recordings/recordings.service.js';
 import { Buckets, StorageService } from '../storage/storage.service.js';
+import { WatchService } from '../watch/watch.service.js';
 import { DetectionService } from '../detection/detection.service.js';
 import { QuotaService } from '../quota/quota.service.js';
 import { IngestClient, type IngestSource, type IngestState } from './ingest.client.js';
@@ -24,7 +25,8 @@ import { IngestClient, type IngestSource, type IngestState } from './ingest.clie
 export const SPEEDS = [1, 2, 5, 10, 50, 100];
 const POLL_MS = 2_000;
 
-export type StartRecordings = { collection: string; stations: string[]; speed: number };
+/** personaBrandId (V9): the fictional advertiser the demo is seen from; default persona when absent. */
+export type StartRecordings = { collection: string; stations: string[]; speed: number; personaBrandId?: string };
 
 /** Live radio stops on its own after this long (cost guardrail, specs/00-overview.md § 8). */
 export const LIVE_MAX_MS = Number(process.env.LIVE_MAX_MINUTES ?? 60) * 60_000;
@@ -49,6 +51,7 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly langfuse: LangfuseService,
     private readonly quota: QuotaService,
     private readonly detection: DetectionService,
+    private readonly watch: WatchService,
     @InjectQueue(TRANSCRIPTION_QUEUE) private readonly transcription: Queue,
     @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue,
   ) {}
@@ -84,11 +87,11 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
         airedAtBase: files[0]!.recordedAt,
       });
     }
-    return this.start('recordings', req.collection, req.speed, sources);
+    return this.start('recordings', req.collection, req.speed, sources, undefined, LIVE_MAX_MS, req.personaBrandId);
   }
 
   /** Live mode (V6): 1 to 4 station streams, stopped automatically after LIVE_MAX_MS. */
-  async startLive(stations: string[], maxMinutes?: number) {
+  async startLive(stations: string[], maxMinutes?: number, personaBrandId?: string) {
     // Online deployment (V7): no live radio (costs are unbounded and streams need egress).
     if (process.env.DISABLE_LIVE === 'true') throw new ForbiddenException('Live radio is disabled on this deployment');
     // A shorter live session can be asked for (tests, short demos); never longer than LIVE_MAX_MS.
@@ -107,6 +110,7 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
       known.map((k) => ({ station: k.name, bucket: '', keys: [], streamUrl: k.streamUrl!, airedAtBase: now })),
       undefined,
       maxMs,
+      personaBrandId,
     );
   }
 
@@ -122,8 +126,11 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     sources: (IngestSource & { airedAtBase: Date | null })[],
     id?: string,
     maxMs = LIVE_MAX_MS,
+    personaBrandId?: string,
   ) {
     await this.quota.consume('session');
+    const personas = await this.watch.personas();
+    const persona = personas.find((p) => p.id === personaBrandId) ?? personas[0];
     await this.stopActive('Stopped: a new session was started');
     const session = await this.prisma.demoSession.create({
       data: {
@@ -134,6 +141,7 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
         status: 'processing',
         startedAt: new Date(),
         plannedEndAt: mode === 'live' ? new Date(Date.now() + maxMs) : null,
+        personaBrandId: persona?.id ?? null,
         stations: {
           create: sources.map((s) => ({
             station: s.station,

@@ -9,6 +9,7 @@ import type { AudioChunk } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ownedRange } from '../processing/timeline.js';
 import { Buckets, StorageService } from '../storage/storage.service.js';
+import { WatchService } from '../watch/watch.service.js';
 import { bestCommonWindow, bestMatch, itemsToMs, msToItems } from './match.js';
 
 const run = promisify(execFile);
@@ -46,6 +47,7 @@ export class FingerprintService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly events: EventsService,
+    private readonly watch: WatchService,
   ) {}
 
   async fpcalc(file: string): Promise<Fp> {
@@ -301,5 +303,6 @@ export class FingerprintService {
     await this.prisma.adFingerprint.update({ where: { id: spot.id }, data: { matches: { increment: 1 } } });
     this.events.emit('ad.closed', chunk.sessionId, ad);
     this.events.emit('ad.analyzed', chunk.sessionId, ad);
+    void this.watch.consider(ad.id);
   }
 }

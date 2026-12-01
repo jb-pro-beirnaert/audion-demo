@@ -351,3 +351,64 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 @keyframes at-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .at-step, .at-decision { animation: none; } .at-dot.running { animation: none; } }
 .ca-draft .script { opacity: 0.85; border: 1px dashed var(--accent); animation: at-in 0.3s ease-out; }
+
+/* V9 — the advertiser's point of view: persona, autopilot, watch alerts, ripostes. */
+.persona-pick select { font-weight: 600; }
+.persona-bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.6rem 0.75rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); }
+.persona-who { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; min-width: 0; }
+.persona-who select { font-weight: 700; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 0.2rem 0.4rem; }
+.autopilot { display: inline-flex; align-items: center; gap: 0.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); padding: 0.35rem 0.8rem 0.35rem 0.4rem; font-weight: 600; font-size: 0.85rem; }
+.autopilot .knob { width: 30px; height: 18px; border-radius: 999px; background: var(--border); position: relative; transition: background 0.2s; }
+.autopilot .knob::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: transform 0.2s; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
+.autopilot.on { border-color: var(--accent); color: var(--accent); }
+.autopilot.on .knob { background: var(--accent); }
+.autopilot.on .knob::after { transform: translateX(12px); }
+
+.ad-item.competitor { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.competitor-tag { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--accent); border: 1px solid currentColor; border-radius: 4px; padding: 0 0.3rem; }
+
+.watch-feed { display: flex; flex-direction: column; gap: 0.4rem; }
+.watch-alert { display: flex; align-items: center; gap: 0.6rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 10px; padding: 0.55rem 0.7rem; animation: at-in 0.3s ease-out; }
+.watch-alert.thinking { border-left-color: var(--warn); }
+.watch-alert.thinking .wa-icon { animation: pulse 0.8s infinite alternate; }
+.watch-alert.riposte { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.watch-alert.ready { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--surface)); }
+.watch-alert.failed { border-left-color: var(--err); }
+.watch-alert.skip, .watch-alert.wait { opacity: 0.85; }
+.wa-icon { font-size: 1.1rem; width: 1.4rem; text-align: center; }
+.wa-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.watch-alert button { padding: 0.35rem 0.7rem; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+.watch-alert button.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+.watch-alert .wa-close { border: 0; background: transparent; color: var(--muted); padding: 0.2rem; }
+.rule-tag { font-style: normal; font-size: 0.7rem; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; }
+.tab-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 0.35rem; vertical-align: middle; animation: pulse 0.8s infinite alternate; }
+
+.ripostes-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.ripostes-head .kpis { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.ripostes-head .kpi { display: flex; flex-direction: column; }
+.ripostes-head .kpi strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.riposte-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.riposte-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.2fr); gap: 1rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 10px; padding: 0.75rem 0.9rem; }
+.riposte-row.riposte, .riposte-row.user { border-left-color: var(--accent); }
+.riposte-row.skip, .riposte-row.wait { border-left-color: var(--muted); }
+.riposte-row.thinking { border-left-color: var(--warn); }
+.riposte-row.failed { border-left-color: var(--err); }
+.riposte-row p { margin-top: 0.25rem; }
+.riposte-row .row { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.riposte-row .row button { padding: 0.35rem 0.7rem; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-size: 0.85rem; }
+.riposte-row a.button { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+.decision-tag { font-size: 0.78rem; font-weight: 700; margin-right: 0.4rem; }
+.decision-tag.riposte, .decision-tag.user { color: var(--accent); }
+.decision-tag.skip, .decision-tag.wait { color: var(--muted); }
+.decision-tag.thinking { color: var(--warn); }
+.decision-tag.failed { color: var(--err); }
+@media (max-width: 860px) { .riposte-row { grid-template-columns: 1fr; gap: 0.5rem; } }
+.persona-who select { width: auto; max-width: 100%; }
+.watch-alert.queued { border-left-color: var(--border); opacity: 0.75; }
+.riposte-row.queued { border-left-color: var(--border); }
+.decision-tag.queued { color: var(--muted); }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.clamp.open { -webkit-line-clamp: unset; }
+.sov-sector.watched { order: -1; outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 4px; border-radius: 6px; }
+.sov-sector h4 .competitor-tag { margin-left: 0.4rem; }
+.watched-brand { color: var(--accent); }

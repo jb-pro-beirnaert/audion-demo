@@ -16,7 +16,8 @@
     "eval:chat": "MCP_URL=${MCP_URL:-http://localhost:8090/mcp} tsx --env-file-if-exists=../../.env evals/chat.ts",
     "experiments": "tsx --env-file-if-exists=../../.env evals/experiments.ts",
     "eval:security": "MCP_URL=${MCP_URL:-http://localhost:8090/mcp} tsx --env-file-if-exists=../../.env evals/security.ts",
-    "test": "tsx --test src/**/*.test.ts"
+    "test": "tsx --test src/**/*.test.ts",
+    "eval:watch": "tsx --env-file-if-exists=../../.env evals/watch.ts"
   },
   "keywords": [],
   "author": "",

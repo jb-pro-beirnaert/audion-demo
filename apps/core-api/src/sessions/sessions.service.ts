@@ -23,7 +23,7 @@ export class SessionsService {
   async get(id: string) {
     const session = await this.prisma.demoSession.findUnique({
       where: { id },
-      include: { stations: true, detectorState: true },
+      include: { stations: true, detectorState: true, persona: true },
     });
     if (!session) throw new NotFoundException('Unknown session');
     const progress = await this.prisma.audioChunk.groupBy({
