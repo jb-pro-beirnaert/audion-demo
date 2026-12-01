@@ -210,7 +210,8 @@ export const api = {
     ),
   replay: (adId: string) => fetch(`/api/ads/${adId}/replay`).then((r) => json<Replay>(r)),
   reanalyse: (adId: string) => post<{ started: boolean }>(`/ads/${adId}/analyze`),
-  config: () => fetch('/api/config').then((r) => json<{ langfuseBaseUrl: string; langfuseProjectId: string | null }>(r)),
+  config: () =>
+    fetch('/api/config').then((r) => json<{ langfuseBaseUrl: string; langfuseProjectId: string | null; liveEnabled?: boolean }>(r)),
   fictionalBrands: () => fetch('/api/brands/fictional').then((r) => json<FictionalBrand[]>(r)),
   counterAdsFor: (adId: string) => fetch(`/api/ads/${adId}/counter-ads`).then((r) => json<CounterAd[]>(r)),
   counterAd: (id: string) => fetch(`/api/counter-ads/${id}`).then((r) => json<CounterAd>(r)),

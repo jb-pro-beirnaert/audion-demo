@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
-import type { Job } from 'bullmq';
+import { UnrecoverableError, type Job } from 'bullmq';
 import { chunkView } from '../chunks/chunks.service.js';
 import { CostsService } from '../costs/costs.service.js';
 import { DetectionService } from '../detection/detection.service.js';
@@ -77,6 +77,9 @@ export class TranscriptionProcessor extends WorkerHost {
     if (cached) {
       words = cached.words as Word[];
       fromCache = true;
+    } else if (process.env.TRANSCRIPTION_CACHE_ONLY === 'true') {
+      // Online deployment (V7): cached transcripts only, never a paid transcription call.
+      throw new UnrecoverableError('Not in the transcription cache (cache-only mode)');
     } else {
       const dir = join(tmpdir(), 'audion-transcription');
       await mkdir(dir, { recursive: true });
@@ -141,7 +144,7 @@ export class TranscriptionProcessor extends WorkerHost {
   /** After the last attempt, the chunk is marked failed so detection does not wait for it. */
   @OnWorkerEvent('failed')
   async onFailed(job: Job<TranscriptionJob> | undefined, err: Error) {
-    if (!job || job.attemptsMade < (job.opts.attempts ?? 1)) return;
+    if (!job || (job.attemptsMade < (job.opts.attempts ?? 1) && !(err instanceof UnrecoverableError))) return;
     this.logger.error(`Chunk ${job.data.chunkId} not transcribed: ${err.message}`);
     const chunk = await this.prisma.audioChunk
       .update({

@@ -1,0 +1,20 @@
+# Rendered by the nginx image at start (envsubst): PORT and CORE_API_URL come from Cloud Run.
+server {
+  listen ${PORT};
+  root /usr/share/nginx/html;
+
+  location /api/ {
+    proxy_pass ${CORE_API_URL}/;
+    proxy_ssl_server_name on;
+    proxy_http_version 1.1;
+    proxy_set_header Connection '';
+    # Server-sent events and the streamed chat must not be buffered.
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    client_max_body_size 500m;
+  }
+
+  location / {
+    try_files $uri /index.html;
+  }
+}

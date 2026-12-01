@@ -1,4 +1,4 @@
-import { bestMatch, berAt, ITEM_MS } from './match.js';
+import { bestCommonWindow, bestMatch, berAt, ITEM_MS } from './match.js';
 
 // Deterministic pseudo-random 32-bit integers.
 function noise(n: number, seed: number) {
@@ -39,5 +39,13 @@ describe('fingerprint matching', () => {
   it('rejects unrelated audio', () => {
     expect(bestMatch(noise(240, 9), spot, 60)).toBeNull();
     expect(berAt(noise(100, 4), noise(100, 5), 0).ber).toBeGreaterThan(0.4);
+  });
+
+  it('finds a short jingle shared by two windows with different surroundings', () => {
+    const jingle = noise(32, 11);
+    const a = [...noise(40, 12), ...jingle, ...noise(8, 13)];
+    const b = [...noise(10, 14), ...jingle, ...noise(38, 15)];
+    const m = bestCommonWindow(a, b, 32);
+    expect(m).toMatchObject({ startA: 40, offset: 30, ber: 0 });
   });
 });

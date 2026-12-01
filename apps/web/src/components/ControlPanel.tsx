@@ -19,6 +19,12 @@ export function ControlPanel(props: {
   const [mode, setMode] = useState<'recordings' | 'upload' | 'live'>('recordings')
   const [liveStations, setLiveStations] = useState<{ name: string; label: string; streamUrl: string | null }[]>([])
   const [livePicked, setLivePicked] = useState<string[]>([])
+  const [liveEnabled, setLiveEnabled] = useState(true)
+
+  // The online deployment disables live radio (DISABLE_LIVE, V7).
+  useEffect(() => {
+    api.config().then((c) => setLiveEnabled(c.liveEnabled !== false), () => undefined)
+  }, [])
   const [collections, setCollections] = useState<Collection[] | null>(null)
   const [collection, setCollection] = useState('')
   const [stations, setStations] = useState<string[]>([])
@@ -121,9 +127,11 @@ export function ControlPanel(props: {
         <button role="tab" aria-selected={mode === 'upload'} onClick={() => setMode('upload')}>
           {t.uploadTab}
         </button>
-        <button role="tab" aria-selected={mode === 'live'} onClick={() => setMode('live')}>
-          {t.liveTab}
-        </button>
+        {liveEnabled && (
+          <button role="tab" aria-selected={mode === 'live'} onClick={() => setMode('live')}>
+            {t.liveTab}
+          </button>
+        )}
       </div>
 
       {mode === 'live' ? (

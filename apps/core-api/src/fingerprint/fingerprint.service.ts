@@ -9,7 +9,7 @@ import type { AudioChunk } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ownedRange } from '../processing/timeline.js';
 import { Buckets, StorageService } from '../storage/storage.service.js';
-import { bestMatch, itemsToMs, msToItems } from './match.js';
+import { bestCommonWindow, bestMatch, itemsToMs, msToItems } from './match.js';
 
 const run = promisify(execFile);
 
@@ -156,18 +156,29 @@ export class FingerprintService {
       include: { session: { select: { startedAt: true, createdAt: true } } },
     });
     const airedAt = new Date((st?.airedAtBase ?? st?.session.startedAt ?? st?.session.createdAt ?? new Date()).getTime() + fromMs);
+    const win = msToItems(JINGLE_MIN_OVERLAP_MS);
     const candidates = await this.prisma.stationJingle.findMany({ where: { station, kind } });
-    const minOverlap = msToItems(JINGLE_MIN_OVERLAP_MS);
-    const same = candidates.find((c) => bestMatch(fp.fingerprint, c.fingerprint, minOverlap));
+    // The jingle is a few seconds inside the window: look for a common stretch, not a whole match.
+    const same = candidates
+      .map((c) => ({ c, m: bestCommonWindow(fp.fingerprint, c.fingerprint, win) }))
+      .filter((x) => x.m)
+      .sort((x, y) => x.m!.ber - y.m!.ber)[0];
     if (same) {
       // A replay of the same recording is the same break: only another air time counts.
-      if (same.airedAts.some((t) => Math.abs(t.getTime() - airedAt.getTime()) < SAME_BREAK_MS)) return;
-      const hits = same.hits + 1;
+      if (same.c.airedAts.some((t) => Math.abs(t.getTime() - airedAt.getTime()) < SAME_BREAK_MS)) return;
+      const hits = same.c.hits + 1;
+      const confirmed = hits >= JINGLE_CONFIRM_HITS;
       await this.prisma.stationJingle.update({
-        where: { id: same.id },
-        data: { hits, airedAts: { push: airedAt }, confirmed: hits >= JINGLE_CONFIRM_HITS },
+        where: { id: same.c.id },
+        data: {
+          hits,
+          airedAts: { push: airedAt },
+          confirmed,
+          // Keep only the common stretch: that is the jingle itself.
+          ...(confirmed && !same.c.confirmed ? { fingerprint: fp.fingerprint.slice(same.m!.startA, same.m!.startA + win) } : {}),
+        },
       });
-      if (!same.confirmed && hits >= JINGLE_CONFIRM_HITS) {
+      if (!same.c.confirmed && confirmed) {
         this.jingles.delete(station);
         this.logger.log(`Ad-break ${kind} jingle confirmed for ${station}`);
       }

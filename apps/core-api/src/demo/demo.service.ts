@@ -2,6 +2,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -16,6 +17,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { DETECTION_TICK_QUEUE, TRANSCRIPTION_QUEUE } from '../queue/queues.js';
 import { RecordingsService } from '../recordings/recordings.service.js';
 import { Buckets, StorageService } from '../storage/storage.service.js';
+import { DetectionService } from '../detection/detection.service.js';
+import { QuotaService } from '../quota/quota.service.js';
 import { IngestClient, type IngestSource, type IngestState } from './ingest.client.js';
 
 export const SPEEDS = [1, 2, 5, 10, 50, 100];
@@ -44,6 +47,8 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly storage: StorageService,
     private readonly events: EventsService,
     private readonly langfuse: LangfuseService,
+    private readonly quota: QuotaService,
+    private readonly detection: DetectionService,
     @InjectQueue(TRANSCRIPTION_QUEUE) private readonly transcription: Queue,
     @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue,
   ) {}
@@ -84,6 +89,8 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Live mode (V6): 1 to 4 station streams, stopped automatically after LIVE_MAX_MS. */
   async startLive(stations: string[], maxMinutes?: number) {
+    // Online deployment (V7): no live radio (costs are unbounded and streams need egress).
+    if (process.env.DISABLE_LIVE === 'true') throw new ForbiddenException('Live radio is disabled on this deployment');
     // A shorter live session can be asked for (tests, short demos); never longer than LIVE_MAX_MS.
     const maxMs = maxMinutes && maxMinutes > 0 ? Math.min(LIVE_MAX_MS, Math.round(maxMinutes * 60_000)) : LIVE_MAX_MS;
     const names = [...new Set(stations ?? [])];
@@ -116,6 +123,7 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     id?: string,
     maxMs = LIVE_MAX_MS,
   ) {
+    await this.quota.consume('session');
     await this.stopActive('Stopped: a new session was started');
     const session = await this.prisma.demoSession.create({
       data: {
@@ -269,6 +277,12 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
       this.events.emit('demo.state', session.id, { session: { ...session, status: 'done' } });
       return;
     }
+    // Self-healing: a pass whose callback was lost (agents or API restarted) is retried here
+    // once it has timed out; otherwise a station with nothing more to transcribe would never end.
+    const pendingStations = await this.prisma.detectorState.findMany({
+      where: { sessionId: session.id, finished: false, OR: [{ inFlightPassId: null }, { inFlightSince: { lt: new Date(Date.now() - 180_000) } }] },
+    });
+    for (const st of pendingStations) await this.detection.requestPass(session.id, st.station);
     const ingest = await this.ingest.status();
     if (ingest.sessionId !== session.id) return;
     await this.saveClock(session.id, ingest);

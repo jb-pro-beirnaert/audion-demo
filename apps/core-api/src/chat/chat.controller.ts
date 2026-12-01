@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Logger, Post, Res } from '@nestj
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { CostsService } from '../costs/costs.service.js';
+import { QuotaService } from '../quota/quota.service.js';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 
@@ -19,6 +20,7 @@ export class ChatController {
   constructor(
     private readonly config: ConfigService,
     private readonly costs: CostsService,
+    private readonly quota: QuotaService,
   ) {}
 
   @Post()
@@ -28,6 +30,7 @@ export class ChatController {
       .slice(-MAX_MESSAGES)
       .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
     if (messages.at(-1)?.role !== 'user') throw new BadRequestException('The last message must be a question from the user');
+    await this.quota.consume('chat');
 
     const upstream = await fetch(`${this.config.getOrThrow<string>('AGENTS_URL')}/chat/stream`, {
       method: 'POST',

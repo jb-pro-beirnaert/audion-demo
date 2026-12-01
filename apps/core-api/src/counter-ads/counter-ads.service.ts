@@ -12,6 +12,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { wordsToLines } from '../processing/timeline.js';
 import { Buckets, StorageService } from '../storage/storage.service.js';
+import { QuotaService } from '../quota/quota.service.js';
 import { airingRecommendation, sectorRules } from './context.js';
 
 export const GOALS = ['counter_offer', 'differentiate', 'same_audience'] as const;
@@ -45,6 +46,7 @@ export class CounterAdsService {
     private readonly events: EventsService,
     private readonly costs: CostsService,
     private readonly storage: StorageService,
+    private readonly quota: QuotaService,
   ) {}
 
   fictionalBrands() {
@@ -74,6 +76,7 @@ export class CounterAdsService {
     if (!brand?.fictional) throw new BadRequestException('brandId must be a fictional brand');
     if (!GOALS.includes(body.goal as Goal)) throw new BadRequestException(`goal must be one of ${GOALS.join(', ')}`);
     if (body.format !== 20 && body.format !== 30) throw new BadRequestException('format must be 20 or 30');
+    await this.quota.consume('counter_ad');
 
     const counterAd = await this.prisma.counterAd.create({
       data: {

@@ -47,3 +47,28 @@ export function bestMatch(haystack: number[], needle: number[], minOverlap: numb
 
 export const msToItems = (ms: number) => Math.round(ms / ITEM_MS);
 export const itemsToMs = (items: number) => Math.round(items * ITEM_MS);
+
+/**
+ * Best common stretch of `win` items between two fingerprints, whatever surrounds it (V7
+ * jingles: the few seconds of jingle inside two 10 s windows taken before two ad breaks).
+ * Returns where it starts in `a`, the offset of `b` relative to `a`, and its bit error rate.
+ */
+export function bestCommonWindow(a: number[], b: number[], win: number) {
+  let best: { startA: number; offset: number; ber: number } | null = null;
+  for (let offset = win - b.length; offset <= a.length - win; offset++) {
+    const from = Math.max(0, offset);
+    const to = Math.min(a.length, offset + b.length);
+    if (to - from < win) continue;
+    // Rolling sum of differing bits over a window of `win` items.
+    const bits: number[] = [];
+    for (let i = from; i < to; i++) bits.push(popcount((a[i]! ^ b[i - offset]!) >>> 0));
+    let sum = bits.slice(0, win).reduce((s, x) => s + x, 0);
+    for (let k = 0; ; k++) {
+      const ber = sum / (win * 32);
+      if (ber < MATCH_BER && (!best || ber < best.ber)) best = { startA: from + k, offset, ber };
+      if (k + win >= bits.length) break;
+      sum += bits[k + win]! - bits[k]!;
+    }
+  }
+  return best;
+}

@@ -161,6 +161,16 @@ On a first run, x100 is not reached on 4 stations: throughput is bound by the CP
 
 ---
 
+## Extras (V7)
+
+- **Audio fingerprints** (Chromaprint): once a spot has been analysed, its later airings are recognised from the audio alone — an ad card appears instantly, without transcription, detection or analysis. On 2 h of NRJ replayed, 46 of 49 airings were recognised this way (46 analyst calls and 11 transcriptions avoided). Savings are shown in **Behind the scenes**.
+- **Ad-break jingles**: learnt from the audio around ad breaks and passed to the detector as hints. Implemented and tested, but the recorded NRJ afternoon has no recurring jingle around its breaks, so none is confirmed on this data.
+- **Stream titles** (live): ICY "Artist - Title" metadata marks songs as music and is shown in the transcript.
+
+### Online deployment (prepared, not deployed)
+
+`infra/cloudrun/deploy.sh` builds the production images (`Dockerfile` in each app) and deploys every service on Cloud Run with scale to zero. Prerequisites to create by hand: Artifact Registry repository, Cloud SQL Postgres, Memorystore Redis, a Serverless VPC connector, a GCS bucket with the recordings and HMAC keys (Garage's S3 code works as is), and a Secret Manager secret `audion-env` holding the online `.env`. Online defaults: `DISABLE_LIVE=true`, `TRANSCRIPTION_CACHE_ONLY=true` (import the `transcription_cache` table from a local run), daily quotas (`DAILY_RUN_QUOTA`, `DAILY_COUNTER_AD_QUOTA`, `DAILY_CHAT_QUOTA`).
+
 ## Repository layout
 
 ```
@@ -171,6 +181,7 @@ apps/ingest            Go ingestion + recordings import
 apps/audio-classifier  Python music/speech classifier (+ music filter eval)
 apps/mcp-server        Read-only MCP server (official SDK)
 infra/garage           Garage config and init
+infra/cloudrun         Cloud Run deploy script (V7, not run)
 evals/dataset          Annotated test set (committed)
 specs/                 Spec: 00-overview.md + one file per version (V0–V7), with the decisions taken
 scripts/               Recorder, load test

@@ -24,7 +24,7 @@ export const mastra = new Mastra({
   }),
   server: {
     host: process.env.MASTRA_HOST || 'localhost',
-    port: 4111,
+    port: Number(process.env.PORT ?? 4111),
     apiRoutes: [chatRoute],
   },
   observability: new Observability({
