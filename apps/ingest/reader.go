@@ -57,7 +57,7 @@ type filesReader struct {
 	store      *Storage
 	dir        string
 	paced      bool
-	list       string
+	segments   []segment // readable files, end to end
 	durationMs int64
 }
 
@@ -65,7 +65,6 @@ func (r *filesReader) Prepare(ctx context.Context) error {
 	if len(r.spec.Keys) == 0 {
 		return fmt.Errorf("station %s: no file to read", r.spec.Station)
 	}
-	var files []string
 	for i, key := range r.spec.Keys {
 		local := filepath.Join(r.dir, fmt.Sprintf("%04d%s", i, filepath.Ext(key)))
 		if err := r.store.Download(ctx, r.spec.Bucket, key, local); err != nil {
@@ -77,21 +76,20 @@ func (r *filesReader) Prepare(ctx context.Context) error {
 			slog.Warn("skipping unreadable file", "station", r.spec.Station, "key", key, "err", err)
 			continue
 		}
-		files = append(files, local)
+		r.segments = append(r.segments, segment{file: local, startMs: r.durationMs, durMs: d})
 		r.durationMs += d
 	}
-	if len(files) == 0 {
+	if len(r.segments) == 0 {
 		return fmt.Errorf("station %s: no readable file", r.spec.Station)
 	}
-	r.list = filepath.Join(r.dir, "concat.txt")
-	return writeConcatList(r.list, files)
+	return nil
 }
 
 func (r *filesReader) DurationMs() int64 { return r.durationMs }
 func (r *filesReader) Paced() bool       { return r.paced }
 
 func (r *filesReader) Cut(ctx context.Context, startMs, durationMs int64, out string) error {
-	return cutChunk(ctx, r.list, startMs, durationMs, out)
+	return cutSegments(ctx, r.dir, r.segments, startMs, durationMs, out)
 }
 
 func (r *filesReader) Close() { _ = os.RemoveAll(r.dir) }

@@ -60,20 +60,51 @@ func writeConcatList(path string, files []string) error {
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
-// cutChunk encodes [startMs, startMs+durationMs) of a concat list as a 128 kb/s MP3: good
-// enough to listen to in the front end, and accepted as is by the transcription APIs.
+// cutSegments encodes [startMs, startMs+durationMs) of a station timeline made of segments,
+// reading only the files that overlap the range. Seeking far into one concat list of a whole
+// day made ffmpeg re-read everything before the position (a cut took ~10x longer late in a
+// day); here the seek always lands inside the first overlapping file.
+func cutSegments(ctx context.Context, dir string, segs []segment, startMs, durationMs int64, out string) error {
+	var files []string
+	offset := int64(-1)
+	end := startMs + durationMs
+	for _, s := range segs {
+		if s.startMs+s.durMs <= startMs || s.startMs >= end {
+			continue
+		}
+		if offset < 0 {
+			offset = max(0, startMs-s.startMs)
+		}
+		files = append(files, s.file)
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("no audio at %d ms", startMs)
+	}
+	if len(files) == 1 {
+		return cutChunk(ctx, []string{"-i", files[0]}, offset, durationMs, out)
+	}
+	list := filepath.Join(dir, fmt.Sprintf("cut-%d.txt", startMs))
+	defer os.Remove(list)
+	if err := writeConcatList(list, files); err != nil {
+		return err
+	}
+	return cutChunk(ctx, []string{"-f", "concat", "-safe", "0", "-i", list}, offset, durationMs, out)
+}
+
+// cutChunk encodes durationMs of the input from offsetMs as a 128 kb/s MP3: good enough to
+// listen to in the front end, and accepted as is by the transcription APIs.
 // The encoding is deterministic, so the same chunk always has the same hash (caches).
-func cutChunk(ctx context.Context, concatList string, startMs, durationMs int64, out string) error {
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-y",
-		"-f", "concat", "-safe", "0",
-		"-ss", fmt.Sprintf("%.3f", float64(startMs)/1000),
-		"-i", concatList,
+func cutChunk(ctx context.Context, input []string, offsetMs, durationMs int64, out string) error {
+	args := []string{"-v", "error", "-y", "-ss", fmt.Sprintf("%.3f", float64(offsetMs)/1000)}
+	args = append(args, input...)
+	args = append(args,
 		"-t", fmt.Sprintf("%.3f", float64(durationMs)/1000),
 		"-vn", "-map_metadata", "-1", "-ar", "44100",
 		"-c:a", "libmp3lame", "-b:a", "128k",
 		out)
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	if b, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("ffmpeg cut at %d ms: %w: %s", startMs, err, strings.TrimSpace(string(b)))
+		return fmt.Errorf("ffmpeg cut at %d ms: %w: %s", offsetMs, err, strings.TrimSpace(string(b)))
 	}
 	return nil
 }

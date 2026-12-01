@@ -182,31 +182,12 @@ func (r *liveReader) AvailableMs() int64 {
 
 func (r *liveReader) Finished() bool { return r.isFinished() }
 
-// Cut concatenates the segments overlapping [startMs, startMs+durationMs).
+// Cut encodes the segments overlapping [startMs, startMs+durationMs).
 func (r *liveReader) Cut(ctx context.Context, startMs, durationMs int64, out string) error {
 	r.mu.Lock()
-	var files []string
-	offset := int64(-1)
-	end := startMs + durationMs
-	for _, s := range r.segments {
-		if s.startMs+s.durMs <= startMs || s.startMs >= end {
-			continue
-		}
-		if offset < 0 {
-			offset = startMs - s.startMs
-		}
-		files = append(files, s.file)
-	}
+	segs := append([]segment(nil), r.segments...)
 	r.mu.Unlock()
-	if len(files) == 0 {
-		return fmt.Errorf("no recorded audio at %d ms", startMs)
-	}
-	list := filepath.Join(r.dir, fmt.Sprintf("cut-%d.txt", startMs))
-	defer os.Remove(list)
-	if err := writeConcatList(list, files); err != nil {
-		return err
-	}
-	return cutChunk(ctx, list, offset, durationMs, out)
+	return cutSegments(ctx, r.dir, segs, startMs, durationMs, out)
 }
 
 func (r *liveReader) Close() {
