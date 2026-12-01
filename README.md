@@ -1,9 +1,9 @@
 # Audion demo — a radio station listened to by AI agents
 
-AI agents listen to French radio (NRJ, RTL, Skyrock, RMC), detect competitors' ads **as you hear them**, analyse them (brand, sector, offer, target), answer questions about the ad market in natural language, and produce a **counter-ad** — a playable spot for a fictional brand — approved by a human.
+AI agents listen to French radio (NRJ, RTL, Skyrock), detect competitors' ads **as you hear them**, analyse them (brand, sector, offer, target), answer questions about the ad market in natural language, and produce a **counter-ad** — a playable spot for a fictional brand — approved by a human.
 
 The "wow" moments:
-1. **Listen to the radio** while ads get highlighted the moment you hear them (4 stations, simulated live x1 → x100, or real live streams).
+1. **Listen to the radio** while ads get highlighted the moment you hear them (up to 3 stations at once, simulated live x1 → x100, or real live streams).
 2. **Counter-ad**: from a competitor's ad heard on air to a generated spot you can play, in under a minute — written by a **riposte agent** whose reasoning you watch live: it researches the competitor, writes, checks and measures its script, asks a critic, loops until it passes, then proposes a media plan.
 3. **Chat**: "Which fast-food brands advertised on NRJ and Skyrock this week?" — answered with read-only tools, shown as they are called; "Prépare une riposte à la dernière pub Carrefour" starts the riposte agent.
 4. **Control room** (V10): every agent of the platform as a live graph — who works, who hands off to whom, runs and cost — with a card explaining each agent, and a replay of the session at ×1 / ×5 / ×20.
@@ -23,10 +23,11 @@ docker compose up         # everything: one command
 
 Open **http://localhost:5173**. The first start takes a few minutes (images, `npm install`, Garage initialisation, recordings import).
 
-- Recordings: `RADIO_DIR` points to a folder laid out as `<date>/<station>/<station>_HH-MM-SS.mp3` (`scripts/record-radios.sh` records the 4 stations that way). They are imported into Garage (S3) at startup; a second start uploads nothing. `RECORDINGS_TZ` is the time zone of the machine that recorded them (file names carry its local time).
-- Pick a recordings day and 1 to 4 stations, a speed, **Start**, then **Listen live**: playback runs ~45 s behind processing, so each ad is highlighted while you hear it.
+- Recordings: `RADIO_DIR` points to a folder laid out as `<date>/<station>/<station>_HH-MM-SS.mp3` (`scripts/record-radios.sh` records the stations that way; it still records RMC, but the demo hides it: its HLS stream freezes and its recordings last a few seconds). They are imported into Garage (S3) at startup; a second start uploads nothing. `RECORDINGS_TZ` is the time zone of the machine that recorded them (file names carry its local time).
+- The panel plays the **latest recording day** (shown as "Recording of <date>, <start> – <end>", Paris time; the test-set excerpts are kept for the evals but not offered). Pick the stations, a speed, **Start**, then **Listen live**: playback runs ~45 s behind processing, so each ad is highlighted while you hear it.
 - **Upload** a file of your own, or go **Live** on the real streams (stops on its own after 1 h).
-- **Control room** tab → the agents at work; **Ripostes** tab → what the watch agent decided and the spots to download; ad card → **Counter-ad**; **Dashboard** tab → share of voice, airings, alerts; **Behind the scenes** tab → evals, costs, latency, traces; **💬 Ask a question** → chat.
+- Session tabs: **Listen** (players, transcript, ads; ad card → **Counter-ad**) · **Dashboard** (share of voice, airings, alerts) · **Ripostes** (what the watch agent decided, spots to download) · **Control room** (the agents at work) · **Notifications** (new advertisers and watch-agent decisions, with an unseen badge) · **Behind the scenes** (evals, costs, latency, traces). **💬 Ask a question** → chat.
+- **Stop** ends the running session and keeps its data (chunks already queued are still processed); **Delete session** removes it (see [Reset](#reset)).
 - Two workers: `docker compose up --scale worker=2`. Garage web UI: `docker compose --profile tools up` → http://localhost:3909.
 
 ### Environment variables
@@ -162,7 +163,7 @@ On a first run, x100 is not reached on 4 stations: throughput is bound by the CP
 
 ## Reset
 
-**Reset** (active session) or **Reset everything** (history card) stops Ingest, drains the queues, deletes the sessions' data in Postgres, their files in Garage (chunks, uploads, counter-ad spots) and their Langfuse traces (tagged `session:<id>`, deleted by batches of 1,000). Kept: recordings, transcription cache, brands (including the fictional ones) and the audit log. Measured: resetting 11 sessions took 4.7 s (946 Garage objects); the first ad of a new session appeared 28 s after the reset. Deleting Langfuse traces needs an API key with the `traces:delete` permission (otherwise the reset logs a warning and keeps them); they are found with the v2 observations API by session id.
+**Delete session** (control panel, with a confirmation) or **Reset everything** (history card) stops Ingest, drains the queues, deletes the sessions' data in Postgres, their files in Garage (chunks, uploads, counter-ad spots) and their Langfuse traces (tagged `session:<id>`, deleted by batches of 1,000). Kept: recordings, transcription cache, brands (including the fictional ones) and the audit log. Measured: resetting 11 sessions took 4.7 s (946 Garage objects); the first ad of a new session appeared 28 s after the reset. Deleting Langfuse traces needs an API key with the `traces:delete` permission (otherwise the reset logs a warning and keeps them); they are found with the v2 observations API by session id.
 
 ---
 
@@ -188,9 +189,10 @@ apps/mcp-server        Read-only MCP server (official SDK)
 infra/garage           Garage config and init
 infra/cloudrun         Cloud Run deploy script (V7, not run)
 evals/dataset          Annotated test set (committed)
-specs/                 Spec: 00-overview.md + one file per version (V0–V7), with the decisions taken
+specs/                 Spec: 00-overview.md + one file per version (V0–V10), with the decisions taken
 scripts/               Recorder, load test
 poc/                   V0 feasibility scripts and RESULTS.md
+video/                 Presentation video: script.md, Playwright captures, rendering and assembly (Python, video/requirements.txt; renders git-ignored)
 ```
 
 Radio recordings and API keys are never committed.
