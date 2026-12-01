@@ -7,7 +7,7 @@ const MAX_STATIONS = 4
 
 /**
  * Demo control panel (specs/v2): mode (recordings or upload), 1 to 4 stations, speed,
- * start / pause / resume / reset. Calls onStarted with the new session id.
+ * start / pause / resume / stop / delete. Calls onStarted with the new session id.
  */
 /** "Enregistrements du 30/11/2026, 11:36 – 13:46" (Paris time), from the stations' files. */
 function recordingSpan(prefix: string, c: Collection, locale: string) {
@@ -125,8 +125,17 @@ export function ControlPanel(props: {
                 {t.pause}
               </button>
             )}
-            <button className="danger" disabled={busy} onClick={() => run(() => api.reset(active.id))}>
-              {t.reset}
+            <button disabled={busy} onClick={() => run(api.stop)}>
+              ■ {t.stopSession}
+            </button>
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(t.deleteSessionConfirm)) void run(() => api.reset(active.id))
+              }}
+            >
+              {t.deleteSession}
             </button>
           </div>
           {active.mode === 'recordings' && (

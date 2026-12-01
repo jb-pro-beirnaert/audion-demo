@@ -382,6 +382,9 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 .watch-alert button.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
 .watch-alert .wa-close { border: 0; background: transparent; color: var(--muted); padding: 0.2rem; }
 .rule-tag { font-style: normal; font-size: 0.7rem; font-weight: 700; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; }
+.tab-badge { display: inline-block; min-width: 1.1rem; padding: 0 0.3rem; margin-left: 0.35rem; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1.1rem; text-align: center; vertical-align: middle; }
+.notifs { display: flex; flex-direction: column; gap: 0.6rem; }
+.notifs h3 { margin: 0.4rem 0 0; font-size: 0.95rem; }
 .tab-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 0.35rem; vertical-align: middle; animation: pulse 0.8s infinite alternate; }
 
 .ripostes-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }

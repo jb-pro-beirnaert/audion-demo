@@ -202,6 +202,20 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.control(() => this.ingest.speed(speed), { speed });
   }
 
+  /**
+   * Ends the active session without deleting anything: Ingest stops, the session is marked
+   * done and keeps its ads, transcripts and counter-ads. Already queued chunks still get
+   * processed. Reset (below) is the one that deletes.
+   */
+  async stop() {
+    const session = await this.active();
+    if (!session) throw new ConflictException('No running session');
+    await this.ingest.reset().catch((err: Error) => this.logger.warn(`Ingest reset: ${err.message}`));
+    await this.prisma.demoSession.update({ where: { id: session.id }, data: { status: 'done' } });
+    this.events.emit('demo.state', session.id, { session: { ...session, status: 'done' } });
+    return this.state();
+  }
+
   private async stopActive(reason: string) {
     const session = await this.active();
     await this.ingest.reset().catch((err: Error) => this.logger.warn(`Ingest reset: ${err.message}`));

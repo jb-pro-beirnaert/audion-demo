@@ -65,7 +65,7 @@ export function PersonaBar(props: { session: Session; onChange: (s: Partial<Sess
 
 const ICON: Record<string, string> = { queued: '⋯', thinking: '🔎', riposte: '⚡', skip: '⤼', wait: '⏳', failed: '✕' }
 
-/** The latest watch decisions, as alerts during listening. */
+/** The watch agent's decisions and ready ripostes, shown in the Notifications tab. */
 export function WatchFeed(props: {
   decisions: WatchDecision[]
   ready: { counterAdId: string; adId: string }[]
@@ -75,8 +75,8 @@ export function WatchFeed(props: {
   const { t } = useI18n()
   const { decisions, ready, ads, onOpen } = props
   const [hidden, setHidden] = useState<Set<string>>(new Set())
-  const items = decisions.filter((d) => !hidden.has(d.id)).slice(0, 3)
-  const readyItems = ready.filter((r) => !hidden.has(r.counterAdId)).slice(0, 2)
+  const items = decisions.filter((d) => !hidden.has(d.id))
+  const readyItems = ready.filter((r) => !hidden.has(r.counterAdId))
   if (!items.length && !readyItems.length) return null
   const hide = (id: string) => setHidden((h) => new Set(h).add(id))
   const adOf = (id: string) => ads.find((a) => a.id === id)

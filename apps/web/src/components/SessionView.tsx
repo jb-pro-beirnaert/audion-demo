@@ -20,7 +20,7 @@ const PLAYBACK_DELAY_MS = 45_000
 export function SessionView({ id }: { id: string }) {
   const { t, sector: sectorName } = useI18n()
   const live = useLiveSession(id)
-  const [view, setView] = useState<'live' | 'agents' | 'ripostes' | 'dashboard' | 'bts'>('live')
+  const [view, setView] = useState<'live' | 'dashboard' | 'ripostes' | 'agents' | 'notifs' | 'bts'>('live')
   const [patch, setPatch] = useState<Partial<Session>>({})
   const [counterFor, setCounterFor] = useState<Ad | null>(null)
   const [config, setConfig] = useState<{ langfuseBaseUrl: string; langfuseProjectId: string | null } | null>(null)
@@ -49,6 +49,14 @@ export function SessionView({ id }: { id: string }) {
   const [follow, setFollow] = useState(true)
   const [player] = useState(() => new ChunkPlayer())
   const [playing, setPlaying] = useState(false)
+  // Notifications seen when the tab was last open; the tab badge shows the rest.
+  const notifCount = live.alerts.length + live.watch.length + live.ready.length
+  const [seenNotifs, setSeenNotifs] = useState(0)
+  const unseen = view === 'notifs' ? 0 : Math.max(0, notifCount - seenNotifs)
+  const show = (v: typeof view) => {
+    if (view === 'notifs' || v === 'notifs') setSeenNotifs(notifCount)
+    setView(v)
+  }
 
   const current = station ?? session?.stations[0]?.station ?? null
 
@@ -183,36 +191,25 @@ export function SessionView({ id }: { id: string }) {
         </div>
       </header>
 
-      {live.alerts.length > 0 && (
-        <div className="toasts" role="status">
-          {live.alerts.slice(0, 3).map((a) => (
-            <p key={a.adId} className="toast">
-              <i style={{ background: sectorColor(a.sector) }} aria-hidden /> ✦ {t.newBrandToast} : <strong>{a.brand}</strong>{' '}
-              <span className="muted">
-                {sectorName(a.sector)} · {a.station.toUpperCase()}
-              </span>
-            </p>
-          ))}
-        </div>
-      )}
-
-      <WatchFeed decisions={live.watch} ready={live.ready} ads={ads} onOpen={setCounterFor} />
-
       <div className="tabs view-tabs" role="tablist">
-        <button role="tab" aria-selected={view === 'live'} onClick={() => setView('live')}>
+        <button role="tab" aria-selected={view === 'live'} onClick={() => show('live')}>
           {t.viewLive}
         </button>
-        <button role="tab" aria-selected={view === 'agents'} onClick={() => setView('agents')}>
-          {t.viewAgents}
+        <button role="tab" aria-selected={view === 'dashboard'} onClick={() => show('dashboard')}>
+          {t.viewDashboard}
         </button>
-        <button role="tab" aria-selected={view === 'ripostes'} onClick={() => setView('ripostes')}>
+        <button role="tab" aria-selected={view === 'ripostes'} onClick={() => show('ripostes')}>
           {t.viewRipostes}
           {live.watch.some((w) => w.status === 'thinking') && <span className="tab-dot" aria-hidden />}
         </button>
-        <button role="tab" aria-selected={view === 'dashboard'} onClick={() => setView('dashboard')}>
-          {t.viewDashboard}
+        <button role="tab" aria-selected={view === 'agents'} onClick={() => show('agents')}>
+          {t.viewAgents}
         </button>
-        <button role="tab" aria-selected={view === 'bts'} onClick={() => setView('bts')}>
+        <button role="tab" aria-selected={view === 'notifs'} onClick={() => show('notifs')}>
+          {t.viewNotifs}
+          {unseen > 0 && <span className="tab-badge">{unseen}</span>}
+        </button>
+        <button role="tab" aria-selected={view === 'bts'} onClick={() => show('bts')}>
           {t.viewBts}
         </button>
       </div>
@@ -230,6 +227,31 @@ export function SessionView({ id }: { id: string }) {
         <ControlRoom sessionId={id} feed={live.agentFeed} />
       ) : view === 'ripostes' ? (
         <RipostesView sessionId={id} version={live.riposteVersion} ads={ads} onOpen={setCounterFor} />
+      ) : view === 'notifs' ? (
+        <section className="card notifs">
+          {notifCount === 0 && <p className="muted">{t.noNotifs}</p>}
+          {(live.watch.length > 0 || live.ready.length > 0) && (
+            <>
+              <h3>{t.watchDecisions}</h3>
+              <WatchFeed decisions={live.watch} ready={live.ready} ads={ads} onOpen={setCounterFor} />
+            </>
+          )}
+          {live.alerts.length > 0 && (
+            <>
+              <h3>{t.newBrands}</h3>
+              <div className="toasts">
+                {live.alerts.map((a) => (
+                  <p key={a.adId} className="toast">
+                    <i style={{ background: sectorColor(a.sector) }} aria-hidden /> ✦ {t.newBrandToast} : <strong>{a.brand}</strong>{' '}
+                    <span className="muted">
+                      {sectorName(a.sector)} · {a.station.toUpperCase()}
+                    </span>
+                  </p>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
       ) : view === 'bts' ? (
         <BehindTheScenes sessionId={id} version={live.adVersion} config={config} />
       ) : view === 'dashboard' ? (

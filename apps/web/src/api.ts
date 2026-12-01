@@ -303,6 +303,7 @@ export const api = {
     fetch(`/api/behind-the-scenes${sessionId ? `?sessionId=${sessionId}` : ''}`).then((r) => json<BehindTheScenes>(r)),
   pause: () => post<DemoState>('/demo/pause'),
   resume: () => post<DemoState>('/demo/resume'),
+  stop: () => post<DemoState>('/demo/stop'),
   speed: (speed: number) => post<DemoState>('/demo/speed', { speed }),
   reset: (sessionId?: string) => post<{ reset: string | null }>('/demo/reset', { sessionId }),
   dashboard: (f: DashboardFilters) =>

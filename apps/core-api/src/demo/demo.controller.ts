@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { DemoService, type StartRecordings } from './demo.service.js';
 
-/** Demo control panel (specs/v2): start, pause, resume, speed, reset. */
+/** Demo control panel (specs/v2): start, pause, resume, speed, stop, reset. */
 @Controller('demo')
 export class DemoController {
   constructor(private readonly demo: DemoService) {}
@@ -45,6 +45,13 @@ export class DemoController {
   @HttpCode(200)
   speed(@Body('speed') speed: number) {
     return this.demo.speed(Number(speed));
+  }
+
+  /** Ends the active session and keeps its data (status done). */
+  @Post('stop')
+  @HttpCode(200)
+  stop() {
+    return this.demo.stop();
   }
 
   /** Deletes the given session (or the active one, or every session with { all: true }) and its data. */
