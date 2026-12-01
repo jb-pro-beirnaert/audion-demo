@@ -81,6 +81,7 @@ model DemoSession {
   detectorState DetectorState[]
   ads           Ad[]
   costEvents    CostEvent[]
+  agentRuns     AgentRun[]
 
   @@map("demo_sessions")
 }
@@ -314,6 +315,12 @@ model CounterAd {
   airingRecommendation Json?
   /// Every step event received from the workflow (for the live view).
   steps           Json            @default("[]")
+  /// V8: "agent" (riposte agent with tools) or "pipeline" (fixed V4 chain).
+  mode            String          @default("pipeline")
+  /// V8: media plan proposed by the riposte agent { stations, slots, airingsPerDay, rationale }.
+  mediaPlan       Json?
+  /// V8: agent run of the current attempt (agent_runs.id).
+  agentRunId      String?         @db.Uuid
   langfuseTraceId String?
   error           String?
   createdAt       DateTime        @default(now())
@@ -419,4 +426,54 @@ model UsageQuota {
 
   @@id([day, kind])
   @@map("usage_quota")
+}
+
+/// V8: one run of an agent (riposte, critic, detector, analyst, chat…), for the live view.
+model AgentRun {
+  id              String       @id @db.Uuid
+  /// Null for runs outside a session (chat).
+  sessionId       String?      @db.Uuid
+  /// riposte | critic | detector | analyst | chat
+  agent           String
+  parentRunId     String?      @db.Uuid
+  /// What the run works on: counter_ad | ad | detection | chat
+  subjectType     String?
+  subjectId       String?
+  /// Counter-ad attempt (change angle starts a new one).
+  attempt         Int?
+  /// running | done | failed
+  status          String       @default("running")
+  /// Last French label, shown on the live view.
+  label           String?
+  steps           Int          @default(0)
+  toolCalls       Int          @default(0)
+  inputTokens     Int          @default(0)
+  outputTokens    Int          @default(0)
+  costUsd         Float        @default(0)
+  langfuseTraceId String?
+  startedAt       DateTime     @default(now())
+  endedAt         DateTime?
+  session         DemoSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  events          AgentEvent[]
+
+  @@index([sessionId, startedAt])
+  @@index([subjectType, subjectId])
+  @@map("agent_runs")
+}
+
+/// V8: one event of an agent run (note, tool call, tool result, decision, hand-off…).
+model AgentEvent {
+  id     BigInt   @id @default(autoincrement())
+  runId  String   @db.Uuid
+  seq    Int
+  /// started | note | tool_call | tool_result | decision | handoff | finished | failed
+  kind   String
+  /// Short French sentence for the front end.
+  label  String
+  data   Json?
+  at     DateTime @default(now())
+  run    AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, seq])
+  @@map("agent_events")
 }

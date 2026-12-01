@@ -3,7 +3,7 @@ import { LangfuseExporter } from '@mastra/langfuse';
 import { LibSQLStore } from '@mastra/libsql';
 import { Observability, SensitiveDataFilter } from '@mastra/observability';
 import { adAnalyst } from './agents/ad-analyst';
-import { copywriter, critic, strategist } from './agents/counter-ad';
+import { copywriter, critic, riposteAgent, strategist } from './agents/counter-ad';
 import { adDetector } from './agents/ad-detector';
 import { chatAgent } from './agents/chat-agent';
 import { chatRoute } from './chat/route';
@@ -15,7 +15,7 @@ import { counterAdWorkflow } from './workflows/counter-ad';
 const langfuse = process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_SECRET_KEY;
 
 export const mastra = new Mastra({
-  agents: { adDetector, adAnalyst, strategist, copywriter, critic, chatAgent },
+  agents: { adDetector, adAnalyst, strategist, copywriter, critic, riposteAgent, chatAgent },
   workflows: { adDetectionWorkflow, adAnalysisWorkflow, counterAdWorkflow },
   // Workflow run state only (LibSQL file, in a Docker volume under Compose).
   storage: new LibSQLStore({

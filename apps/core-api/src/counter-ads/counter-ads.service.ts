@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { CostsService } from '../costs/costs.service.js';
 import { EventsService } from '../events/events.service.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { wordsToLines } from '../processing/timeline.js';
 import { Buckets, StorageService } from '../storage/storage.service.js';
@@ -28,6 +28,29 @@ export type CounterAdEvent = {
   data?: Record<string, unknown> & {
     usage?: { service: string; model: string; inputTokens: number; outputTokens: number; characters?: number; latencyMs?: number }[];
   };
+};
+
+const fileName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/** Plain text of the SSML script, one paragraph per pause. */
+const ssmlToText = (ssml: string) =>
+  ssml
+    .replace(/<break[^>]*>|<\/(s|p)>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+
+const STATUS_FR: Record<string, string> = {
+  running: 'en cours',
+  awaiting_approval: 'à valider',
+  approved: 'validé',
+  rejected: 'refusé',
+  failed: 'échec',
 };
 
 const DEFAULT_VOICE: Voice = { speakingRate: 1.05, pitch: 0 };
@@ -99,11 +122,7 @@ export class CounterAdsService {
       include: { brand: true, ad: { include: { brand: true } } },
     });
     const ad = ca.ad;
-    const words = await this.prisma.transcriptWord.findMany({
-      where: { sessionId: ad.sessionId, station: ad.station, startMs: { gte: ad.startMs, lt: ad.endMs } },
-      orderBy: { startMs: 'asc' },
-      select: { word: true, startMs: true, endMs: true },
-    });
+    const words = await this.transcriptWords(ad);
     // Competitor history: every airing of the same brand, all sessions.
     const airings = await this.prisma.ad.findMany({
       where: { brandId: ad.brandId, status: 'closed' },
@@ -132,6 +151,10 @@ export class CounterAdsService {
         stations: recommendation.stations.map((s) => s.station),
         slots: recommendation.slots.map((s) => s.slot),
       },
+      /** V8: counts behind the history, for the riposte agent's media plan tool. */
+      airing: recommendation,
+      /** V8: the competitor ad (the riposte agent's read tools exclude it from "other ads"). */
+      adId: ad.id,
       brand: {
         name: ca.brand.name,
         sector: ca.brand.sector,
@@ -157,6 +180,31 @@ export class CounterAdsService {
     } catch (err) {
       await this.fail(id, `Workflow not started: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * Words of an ad. An airing recognised by its fingerprint (V7) was never transcribed: then
+   * the words of another airing of the same brand that was (the most recent first).
+   */
+  private async transcriptWords(ad: { id: string; sessionId: string; station: string; startMs: number; endMs: number; brandId: string | null }) {
+    const of = (a: { sessionId: string; station: string; startMs: number; endMs: number }) =>
+      this.prisma.transcriptWord.findMany({
+        where: { sessionId: a.sessionId, station: a.station, startMs: { gte: a.startMs, lt: a.endMs } },
+        orderBy: { startMs: 'asc' },
+        select: { word: true, startMs: true, endMs: true },
+      });
+    const own = await of(ad);
+    if (own.length || !ad.brandId) return own;
+    const others = await this.prisma.ad.findMany({
+      where: { brandId: ad.brandId, status: 'closed', source: 'detector', id: { not: ad.id } },
+      orderBy: { airedAt: 'desc' },
+      take: 5,
+    });
+    for (const other of others) {
+      const words = await of(other);
+      if (words.length) return words;
+    }
+    return own;
   }
 
   private async mastra(path: string, runId: string, body: unknown) {
@@ -194,6 +242,14 @@ export class CounterAdsService {
     const steps = [...((ca.steps as unknown[]) ?? []), { step: e.step, status: e.status, at: new Date().toISOString(), data: d }];
     const data: Prisma.CounterAdUpdateInput = { steps: steps as Prisma.InputJsonValue };
 
+    // V8: the agents say which mode produced the counter-ad and which agent run to show.
+    if (e.step === 'context' && typeof d.mode === 'string') {
+      data.mode = d.mode;
+      if (typeof d.runId === 'string') data.agentRunId = d.runId;
+    }
+    if (e.step === 'strategy' && e.status === 'done' && d.mediaPlan) {
+      data.mediaPlan = d.mediaPlan as Prisma.InputJsonValue;
+    }
     if (e.step === 'strategy' && e.status === 'done') {
       data.angle = d.angle as Prisma.InputJsonValue;
       data.angles = d.angles as Prisma.InputJsonValue;
@@ -293,6 +349,62 @@ export class CounterAdsService {
     return this.get(id);
   }
 
+  /** V8 export: the spot as an MP3 attachment (the user airs it through their own channels). */
+  async spotFile(id: string) {
+    const ca = await this.prisma.counterAd.findUnique({ where: { id }, include: { brand: true } });
+    if (!ca?.spotKey) throw new NotFoundException('No spot for this counter-ad');
+    return { body: await this.storage.getBuffer(Buckets.spots, ca.spotKey), name: `${fileName(ca.brand.name)}-${ca.format}s.mp3` };
+  }
+
+  /** V8 export: the brief (Markdown, French): angle, script, voice, legal notice, media plan. */
+  async brief(id: string) {
+    const ca = await this.prisma.counterAd.findUnique({ where: { id }, include: { brand: true, ad: { include: { brand: true } } } });
+    if (!ca) throw new NotFoundException('Unknown counter-ad');
+    const angle = ca.angle as { title?: string; idea?: string } | null;
+    const plan = (ca.mediaPlan ?? null) as { stations?: string[]; slots?: string[]; airingsPerDay?: number; rationale?: string } | null;
+    const rec = (ca.airingRecommendation ?? null) as { stations?: { station: string }[]; slots?: { slot: string }[]; rationale?: string } | null;
+    const { requiredLegal } = sectorRules(ca.brand.sector);
+    const text = ca.ssml ? ssmlToText(ca.ssml) : '—';
+    const lines = [
+      `# Riposte ${ca.brand.name} — spot ${ca.format} s`,
+      '',
+      `Réponse à la publicité ${ca.ad.brand?.name ?? '—'} entendue sur ${ca.ad.station.toUpperCase()}.`,
+      `Statut : ${STATUS_FR[ca.status] ?? ca.status}. Généré le ${new Date().toISOString().slice(0, 10)}.`,
+      '',
+      '## Angle',
+      `**${angle?.title ?? '—'}** — ${angle?.idea ?? ''}`,
+      '',
+      ca.justification ?? '',
+      '',
+      '## Texte',
+      text,
+      '',
+      '## Voix',
+      ca.voiceDirections ?? '—',
+      '',
+      '## Mention légale',
+      requiredLegal ?? 'Aucune mention obligatoire pour ce secteur.',
+      '',
+      '## Plan média proposé',
+      plan
+        ? [
+            `- Stations : ${(plan.stations ?? []).map((s) => s.toUpperCase()).join(', ') || '—'}`,
+            `- Créneaux : ${(plan.slots ?? []).join(', ') || '—'}`,
+            `- Passages par jour : ${plan.airingsPerDay ?? '—'}`,
+            `- Pourquoi : ${plan.rationale ?? '—'}`,
+          ].join('\n')
+        : [
+            `- Stations : ${(rec?.stations ?? []).map((s) => s.station.toUpperCase()).join(', ') || '—'}`,
+            `- Créneaux : ${(rec?.slots ?? []).map((s) => s.slot).join(', ') || '—'}`,
+            `- Pourquoi : ${rec?.rationale ?? '—'}`,
+          ].join('\n'),
+      '',
+      '_Proposition générée par les agents Audion, à diffuser par vos propres moyens après validation._',
+      '',
+    ];
+    return { body: lines.join('\n'), name: `${fileName(ca.brand.name)}-brief.md` };
+  }
+
   /** Restarts with a new strategist run that excludes every angle tried so far. */
   async changeAngle(id: string) {
     const ca = await this.prisma.counterAd.findUnique({ where: { id } });
@@ -308,17 +420,19 @@ export class CounterAdsService {
         attempt: ca.attempt + 1,
         triedAngles,
         status: 'running',
-        angle: undefined,
-        angles: undefined,
+        angle: Prisma.DbNull,
+        angles: Prisma.DbNull,
         justification: null,
         ssml: null,
         voiceDirections: null,
-        criticNotes: undefined,
+        criticNotes: Prisma.DbNull,
         spotKey: null,
         durationS: null,
         rewrites: 0,
         error: null,
         steps: [],
+        mediaPlan: Prisma.DbNull,
+        agentRunId: null,
       },
     });
     await this.start(id);

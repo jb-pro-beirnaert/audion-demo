@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { CounterAdsService, type CounterAdEvent, type Decision, type Voice } from './counter-ads.service.js';
 
 @Controller()
@@ -35,6 +36,24 @@ export class CounterAdsController {
   @HttpCode(200)
   decide(@Param('id', ParseUUIDPipe) id: string, @Body() body: { decision?: Decision; text?: string; voice?: Voice }) {
     return this.counterAds.decide(id, body ?? {});
+  }
+
+  /** V8 export: download the spot (MP3). */
+  @Get('counter-ads/:id/spot.mp3')
+  async spot(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const f = await this.counterAds.spotFile(id);
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.end(f.body);
+  }
+
+  /** V8 export: download the brief (Markdown). */
+  @Get('counter-ads/:id/brief.md')
+  async brief(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const f = await this.counterAds.brief(id);
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
+    res.end(f.body);
   }
 
   @Post('counter-ads/:id/change-angle')

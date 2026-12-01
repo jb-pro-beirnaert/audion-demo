@@ -55,6 +55,7 @@ export class CostsService {
       ? [model.slice(0, model.indexOf('/')), model.slice(model.indexOf('/') + 1)]
       : ['unknown', model];
     const [pin, pout] = TOKEN_USD_PER_MILLION[name] ?? [0, 0];
+    const usd = (inputTokens * pin + outputTokens * pout) / 1e6;
     await this.prisma.costEvent.createMany({
       data: [
         {
@@ -78,12 +79,14 @@ export class CostsService {
         },
       ],
     });
+    return usd;
   }
 
   /** Text-to-speech, billed per character (Google Neural2: ~$16 per million; espeak: free). */
   async recordTts(sessionId: string | null, model: string, characters: number) {
     const [provider, voice] = model.includes('/') ? [model.slice(0, model.indexOf('/')), model.slice(model.indexOf('/') + 1)] : [model, model];
     const usdPerMillion = provider === 'google' ? (/wavenet/i.test(voice) ? 4 : 16) : 0;
+    const usd = (characters * usdPerMillion) / 1e6;
     await this.prisma.costEvent.create({
       data: {
         sessionId,
@@ -92,9 +95,10 @@ export class CostsService {
         model: voice,
         unit: 'characters',
         units: characters,
-        estimatedCostUsd: (characters * usdPerMillion) / 1e6,
+        estimatedCostUsd: usd,
       },
     });
+    return usd;
   }
 
   async totalForSession(sessionId: string) {

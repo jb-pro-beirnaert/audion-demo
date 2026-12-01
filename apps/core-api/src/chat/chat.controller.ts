@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Logger, Post, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
+import { AgentRunsService } from '../agent-runs/agent-runs.service.js';
 import { CostsService } from '../costs/costs.service.js';
 import { QuotaService } from '../quota/quota.service.js';
 
@@ -21,6 +22,7 @@ export class ChatController {
     private readonly config: ConfigService,
     private readonly costs: CostsService,
     private readonly quota: QuotaService,
+    private readonly agentRuns: AgentRunsService,
   ) {}
 
   @Post()
@@ -51,6 +53,7 @@ export class ChatController {
     // Relay as is, and read the final usage on the way to record the cost.
     const decoder = new TextDecoder();
     let buffer = '';
+    let toolCalls = 0;
     for await (const chunk of upstream.body as unknown as AsyncIterable<Uint8Array>) {
       res.write(chunk);
       buffer += decoder.decode(chunk, { stream: true });
@@ -58,12 +61,21 @@ export class ChatController {
       while ((i = buffer.indexOf('\n\n')) >= 0) {
         const event = buffer.slice(0, i);
         buffer = buffer.slice(i + 2);
+        if (event.startsWith('event: chat.tool_call')) toolCalls++;
         if (!event.startsWith('event: chat.done')) continue;
         try {
           const data = JSON.parse(event.slice(event.indexOf('data: ') + 6)) as {
             usage?: { model: string; inputTokens: number; outputTokens: number };
           };
           if (data.usage) await this.costs.recordTokens('chat', null, data.usage.model, data.usage.inputTokens, data.usage.outputTokens);
+          void this.agentRuns.recordCompleted({
+            agent: 'chat',
+            sessionId: null,
+            subject: { type: 'chat', id: 'chat' },
+            label: toolCalls ? `Réponse avec ${toolCalls} outil${toolCalls > 1 ? 's' : ''}` : 'Réponse',
+            data: { toolCalls },
+            usage: data.usage,
+          });
         } catch (err) {
           this.logger.warn(`chat usage not recorded: ${(err as Error).message}`);
         }

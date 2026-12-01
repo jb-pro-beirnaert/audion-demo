@@ -122,6 +122,10 @@ export function useLiveSession(id: string): LiveSession {
     }
     on<{ counterAdId: string }>('counter_ad.step', bumpCounterAd)
     on<{ id: string }>('counter_ad.ready', bumpCounterAd)
+    // V8: an agent working on a counter-ad (riposte agent, critic) refreshes its panel.
+    on<{ run?: { subjectType: string | null; subjectId: string | null } }>('agent.event', (d) => {
+      if (d.run?.subjectType === 'counter_ad' && d.run.subjectId) bumpCounterAd({ counterAdId: d.run.subjectId })
+    })
     on<NewBrandAlert>('alert.new_brand', (a) => set((s) => ({ ...s, alerts: [a, ...s.alerts].slice(0, 20) })))
 
     return () => {

@@ -122,10 +122,50 @@ export type CounterAd = {
     rationale: string
   } | null
   steps: CounterAdStep[]
+  /** V8: agent (riposte agent with tools) or pipeline (fixed V4 chain). */
+  mode: 'agent' | 'pipeline'
+  mediaPlan: { stations: string[]; slots: string[]; airingsPerDay: number; rationale: string } | null
+  agentRunId: string | null
   spotUrl: string | null
   langfuseTraceId: string | null
   error: string | null
 }
+
+/** V8: one event of an agent run (note, tool call, tool result, hand-off, decision…). */
+export type AgentEvent = {
+  id: number
+  runId: string
+  seq: number
+  kind: 'started' | 'note' | 'tool_call' | 'tool_result' | 'decision' | 'handoff' | 'finished' | 'failed'
+  label: string
+  data: Record<string, unknown> | null
+  at: string
+}
+
+export type AgentRun = {
+  id: string
+  agent: string
+  sessionId: string | null
+  parentRunId: string | null
+  subjectType: string | null
+  subjectId: string | null
+  attempt: number | null
+  status: 'running' | 'done' | 'failed'
+  label: string | null
+  steps: number
+  toolCalls: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  langfuseTraceId: string | null
+  startedAt: string
+  endedAt: string | null
+}
+
+export type AgentRunWithEvents = AgentRun & { events: AgentEvent[] }
+
+/** SSE `agent.event`: the event and its run after the update. */
+export type AgentEventMessage = AgentEvent & { run: AgentRun }
 
 export type EvalResult = { name: string; at: string; model?: string; scores?: Record<string, number>; runs?: Record<string, unknown>[]; traceId?: string | null }
 
@@ -220,6 +260,12 @@ export const api = {
   decide: (id: string, body: { decision: 'approve' | 'reject' | 'edit'; text?: string; voice?: { speakingRate: number; pitch: number } }) =>
     post<CounterAd>(`/counter-ads/${id}/decision`, body),
   changeAngle: (id: string) => post<CounterAd>(`/counter-ads/${id}/change-angle`),
+  agentRunsFor: (subjectType: string, subjectId: string, attempt?: number) =>
+    fetch(`/api/agent-runs?${new URLSearchParams({ subjectType, subjectId, ...(attempt !== undefined ? { attempt: String(attempt) } : {}) })}`).then((r) =>
+      json<AgentRunWithEvents[]>(r),
+    ),
+  spotDownloadUrl: (id: string) => `/api/counter-ads/${id}/spot.mp3`,
+  briefDownloadUrl: (id: string) => `/api/counter-ads/${id}/brief.md`,
   events: (sessionId: string) => new EventSource(`/api/events?sessionId=${sessionId}`),
   /** Upload with progress (fetch has no upload progress). */
   upload: (file: File, station: string, onProgress: (ratio: number) => void) =>
@@ -292,7 +338,7 @@ export const sectorColor = (sector: string | null | undefined) =>
 /** Plain text of the SSML script (what the voice reads). */
 export const ssmlToText = (ssml: string) =>
   ssml
-    .replace(/<break[^>]*>/g, '\n')
+    .replace(/<break[^>]*>|<\/(s|p)>/g, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')

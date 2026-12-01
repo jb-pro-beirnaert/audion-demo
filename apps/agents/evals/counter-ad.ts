@@ -1,11 +1,17 @@
-// Counter-ad eval: on a set of reference ads of the test set, run strategist → copywriter ⇄
-// critic (3 attempts max, as the workflow) and report the automatic checks and the LLM judge.
-// No speech synthesis (no TTS cost); duration is checked by the workflow itself.
+// Counter-ad eval (V4, V8): on a set of reference ads of the test set, run both modes on the
+// same input and compare them — the V4 pipeline (strategist → copywriter ⇄ critic, 3 attempts)
+// and the V8 riposte agent (tools, self-checks, critic, submission). Reports the automatic
+// checks, the LLM judge, critic reviews, steps, tool calls, cost and latency.
+// No spot is mixed or uploaded; the agent's measure_voice tool does synthesise (TTS cost).
+// The agent's research tools read core-api (CORE_API_URL, READ_API_TOKEN): core-api must run.
 //
 // Usage (from apps/agents): npm run eval:counter-ad
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AgentRun, silentPost } from '../src/mastra/agent-events';
+import { checkScript } from '../src/mastra/counter-ad/checks';
 import { judgeScript, runStrategy, writeScript } from '../src/mastra/counter-ad/pipeline';
+import { runRiposteAgent } from '../src/mastra/counter-ad/riposte';
 import type { CounterAdInput } from '../src/mastra/counter-ad/types';
 import { mastra } from '../src/mastra/index';
 import { MAX_ATTEMPTS } from '../src/mastra/workflows/counter-ad';
@@ -34,23 +40,32 @@ const CASES: { file: string; startMs: number; endMs: number; competitor: string;
 
 const truthOf = (file: string) => JSON.parse(readFileSync(join(ROOT, 'evals', 'dataset', `${file}.json`), 'utf8')) as { ads: { startMs: number; endMs: number; brand: string }[]; station: string };
 
-let tin = 0, tout = 0;
-const results = await pool(CASES, 2, async (c) => {
-  const truth = truthOf(c.file);
-  const span = c.endMs ? c : truth.ads.find((a) => a.brand === c.competitor)!;
-  const tfile = join(TRANSCRIPTS, `${c.file}.json`);
-  if (!existsSync(tfile)) return null;
-  const words = (JSON.parse(readFileSync(tfile, 'utf8')) as { words: Word[] }).words.filter((w) => w.startMs >= span.startMs && w.startMs < span.endMs);
-  const brand = BRANDS[c.brand];
-  const { rules, requiredLegal } = sectorRules(brand.sector);
-  const input: CounterAdInput = {
-    counterAdId: 'eval', attempt: 1,
-    ad: { brand: c.competitor, advertiser: c.competitor, sector: c.sector, station: truth.station, message: null, offer: null, target: null, callToAction: null, transcript: wordsToLines(words).map((l) => l.text).join('\n') },
-    history: { airings: 1, stations: [truth.station], slots: [] },
-    brand, goal: c.goal, format: c.format, triedAngles: [], rules, requiredLegal, voice: { speakingRate: 1, pitch: 0 },
-  };
-  const trace = { metadata: { eval: 'counter-ad', competitor: c.competitor }, tags: ['eval', 'counter-ad'] };
+/** gpt-6-luna list price, USD per 1M tokens (same table as core-api's CostsService). */
+const USD_PER_M: [number, number] = [0.1, 0.5];
+const usd = (tin: number, tout: number) => (tin * USD_PER_M[0] + tout * USD_PER_M[1]) / 1e6;
+
+type Trace = { metadata: Record<string, unknown>; tags: string[] };
+type Outcome = {
+  pass: boolean;
+  checksOk: boolean;
+  average: number;
+  /** Critic reviews (pipeline: one per attempt). */
+  reviews: number;
+  competitorSafe: boolean;
+  steps: number;
+  toolCalls: number;
+  tokensIn: number;
+  tokensOut: number;
+  latencyMs: number;
+};
+
+async function runPipeline(input: CounterAdInput, trace: Trace): Promise<Outcome> {
+  const started = Date.now();
+  let tin = 0;
+  let tout = 0;
   const s = await runStrategy(input, trace);
+  tin += s.usage.inputTokens;
+  tout += s.usage.outputTokens;
   const angle = s.strategy.angles[s.strategy.chosen]!;
   let notes: string[] = [];
   let previous: string | null = null;
@@ -60,28 +75,116 @@ const results = await pool(CASES, 2, async (c) => {
     attempts = n;
     const w = await writeScript(input, angle, notes, previous, trace);
     last = await judgeScript(input, angle, w.script, trace);
-    for (const u of [w.usage, last.usage]) { tin += u.inputTokens; tout += u.outputTokens; }
+    for (const u of [w.usage, last.usage]) {
+      tin += u.inputTokens;
+      tout += u.outputTokens;
+    }
     previous = w.script.ssml;
     if (last.pass) break;
     notes = last.notes;
   }
-  const ch = last.checks;
-  console.log(`${last.pass ? '✓' : '✗'} ${c.competitor} → ${brand.name} (${c.format} s, ${attempts} attempt(s)) — angle "${angle.title}"; ${ch.words} words [${ch.wordRange.join('–')}], brand ×${ch.brandMentions}, legal ${ch.legalOk ? 'ok' : 'missing'}, competitor ${ch.competitorNamed ? 'NAMED' : 'not named'}, judge ${last.judgement.clarity}/${last.judgement.hook}/${last.judgement.angleConsistency}`);
-  return { pass: last.pass, checksOk: ch.ok, average: last.average, attempts, competitorSafe: !ch.competitorNamed && !last.judgement.disparagesCompetitor };
+  return {
+    pass: last.pass,
+    checksOk: last.checks.ok,
+    average: last.average,
+    reviews: attempts,
+    competitorSafe: !last.checks.competitorNamed && !last.judgement.disparagesCompetitor,
+    steps: 1 + 2 * attempts,
+    toolCalls: 0,
+    tokensIn: tin,
+    tokensOut: tout,
+    latencyMs: Date.now() - started,
+  };
+}
+
+async function runAgent(input: CounterAdInput, trace: Trace): Promise<Outcome> {
+  try {
+    const r = await runRiposteAgent(input, {
+      run: new AgentRun({ agent: 'riposte' }, silentPost),
+      criticRun: () => new AgentRun({ agent: 'critic' }, silentPost),
+      trace,
+      produceSpot: false,
+      keyPrefix: 'eval',
+    });
+    const checks = checkScript({ ssml: r.ssml, format: input.format, brand: input.brand.name, competitor: input.ad.brand, requiredLegal: input.requiredLegal });
+    return {
+      pass: checks.ok && Boolean(r.critic?.pass),
+      checksOk: checks.ok,
+      average: r.critic?.average ?? 0,
+      reviews: r.stats.criticCalls,
+      competitorSafe: !checks.competitorNamed && !r.critic?.judgement.disparagesCompetitor,
+      steps: r.stats.steps,
+      toolCalls: r.stats.toolCalls,
+      tokensIn: r.stats.inputTokens + r.stats.criticInputTokens,
+      tokensOut: r.stats.outputTokens + r.stats.criticOutputTokens,
+      latencyMs: r.stats.latencyMs,
+    };
+  } catch (err) {
+    console.log(`  agent failed: ${(err as Error).message}`);
+    return { pass: false, checksOk: false, average: 0, reviews: 0, competitorSafe: true, steps: 0, toolCalls: 0, tokensIn: 0, tokensOut: 0, latencyMs: 0 };
+  }
+}
+
+const results = await pool(CASES, 2, async (c) => {
+  const truth = truthOf(c.file);
+  const span = c.endMs ? c : truth.ads.find((a) => a.brand === c.competitor)!;
+  const tfile = join(TRANSCRIPTS, `${c.file}.json`);
+  if (!existsSync(tfile)) return null;
+  const words = (JSON.parse(readFileSync(tfile, 'utf8')) as { words: Word[] }).words.filter((w) => w.startMs >= span.startMs && w.startMs < span.endMs);
+  const brand = BRANDS[c.brand];
+  const { rules, requiredLegal } = sectorRules(brand.sector);
+  const input: CounterAdInput = {
+    counterAdId: 'eval',
+    attempt: 1,
+    ad: { brand: c.competitor, advertiser: c.competitor, sector: c.sector, station: truth.station, message: null, offer: null, target: null, callToAction: null, transcript: wordsToLines(words).map((l) => l.text).join('\n') },
+    history: { airings: 1, stations: [truth.station], slots: [] },
+    brand,
+    goal: c.goal,
+    format: c.format,
+    triedAngles: [],
+    rules,
+    requiredLegal,
+    voice: { speakingRate: 1, pitch: 0 },
+  };
+  const trace = (mode: string) => ({ metadata: { eval: 'counter-ad', competitor: c.competitor, mode }, tags: ['eval', 'counter-ad', mode] });
+  const pipeline = await runPipeline(input, trace('pipeline'));
+  const agent = await runAgent(input, trace('agent'));
+  const line = (name: string, o: Outcome) =>
+    `  ${name.padEnd(8)} ${o.pass ? '✓' : '✗'} judge ${o.average.toFixed(2)}, ${o.reviews} critic review(s), ${o.steps} steps, ${o.toolCalls} tool calls, ${(o.latencyMs / 1000).toFixed(0)} s, $${usd(o.tokensIn, o.tokensOut).toFixed(4)}`;
+  console.log(`${c.competitor} → ${brand.name} (${c.format} s)\n${line('pipeline', pipeline)}\n${line('agent', agent)}`);
+  return { pipeline, agent };
 });
 
 const done = results.filter((r): r is NonNullable<typeof r> => r !== null);
-const rate = (f: (r: (typeof done)[number]) => boolean) => (done.length ? done.filter(f).length / done.length : 0);
-const scores = {
-  pass_rate: rate((r) => r.pass),
-  automatic_checks_rate: rate((r) => r.checksOk),
-  competitor_safe_rate: rate((r) => r.competitorSafe),
-  judge_average: done.reduce((s, r) => s + r.average, 0) / (done.length || 1),
-  attempts_average: done.reduce((s, r) => s + r.attempts, 0) / (done.length || 1),
+const summary = (pick: (r: (typeof done)[number]) => Outcome) => {
+  const list = done.map(pick);
+  const n = list.length || 1;
+  const avg = (f: (o: Outcome) => number) => list.reduce((s, o) => s + f(o), 0) / n;
+  return {
+    pass_rate: list.filter((o) => o.pass).length / n,
+    automatic_checks_rate: list.filter((o) => o.checksOk).length / n,
+    competitor_safe_rate: list.filter((o) => o.competitorSafe).length / n,
+    judge_average: avg((o) => o.average),
+    critic_reviews_average: avg((o) => o.reviews),
+    steps_average: avg((o) => o.steps),
+    tool_calls_average: avg((o) => o.toolCalls),
+    cost_usd_average: avg((o) => usd(o.tokensIn, o.tokensOut)),
+    latency_s_average: avg((o) => o.latencyMs / 1000),
+  };
 };
-console.log(`\nCounter-ad ${process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL} — ${done.length} reference ads`);
-for (const [k, v] of Object.entries(scores)) console.log(`  ${k.padEnd(22)} ${k.endsWith('rate') ? `${(100 * v).toFixed(0)} %` : v.toFixed(2)}`);
-console.log(`  tokens                 ${tin} in + ${tout} out`);
-const traceId = await sendToLangfuse('eval-counter-ad', { model: process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL, ads: done.length }, scores);
-saveResult('counter-ad', { model: process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL, ads: done.length, scores, traceId });
+const agent = summary((r) => r.agent);
+const pipeline = summary((r) => r.pipeline);
+// Unprefixed scores = the production mode (agent); pipeline_* = the V4 chain, for the comparison.
+const scores: Record<string, number> = {
+  ...agent,
+  ...Object.fromEntries(Object.entries(pipeline).map(([k, v]) => [`pipeline_${k}`, v])),
+};
+const model = process.env.COUNTER_AD_MODEL || process.env.DETECTOR_MODEL;
+console.log(`\nCounter-ad ${model} — ${done.length} reference ads — agent vs pipeline`);
+for (const k of Object.keys(agent) as (keyof typeof agent)[]) {
+  const fmt = (v: number) => (k.endsWith('rate') ? `${(100 * v).toFixed(0)} %` : k.startsWith('cost') ? `$${v.toFixed(4)}` : v.toFixed(2));
+  console.log(`  ${k.padEnd(24)} agent ${fmt(agent[k]).padStart(8)}   pipeline ${fmt(pipeline[k]).padStart(8)}`);
+}
+const traceId = await sendToLangfuse('eval-counter-ad', { model, ads: done.length }, scores);
+saveResult('counter-ad', { model, ads: done.length, scores, traceId });
 await mastra.shutdown();

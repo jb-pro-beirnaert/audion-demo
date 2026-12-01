@@ -1,7 +1,9 @@
 import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
+import { AgentRun } from '../agent-events';
 import { postToCore } from '../env';
 import { judgeScript, runStrategy, textToSsml, voiceSpot, writeScript } from '../counter-ad/pipeline';
+import { runRiposteAgent } from '../counter-ad/riposte';
 import { counterAdInputSchema, spotSchema, type CounterAdInput } from '../counter-ad/types';
 
 // Counter-ad workflow (specs/v4): context → strategist → copywriter ⇄ critic (3 attempts
@@ -10,6 +12,9 @@ import { counterAdInputSchema, spotSchema, type CounterAdInput } from '../counte
 
 /** Maximum copywriter attempts (first draft + rewrites). */
 export const MAX_ATTEMPTS = 3;
+
+/** V8: "agent" (riposte agent with tools, default) or "pipeline" (the V4 chain, kept for comparison). */
+export const counterAdMode = () => (process.env.COUNTER_AD_MODE === 'pipeline' ? 'pipeline' : 'agent');
 
 const emit = (input: Pick<CounterAdInput, 'counterAdId' | 'attempt'>, step: string, status: string, data: Record<string, unknown> = {}) =>
   postToCore(`/agents/counter-ads/${input.counterAdId}/events`, { attempt: input.attempt, step, status, data });
@@ -29,7 +34,9 @@ const produce = createStep({
       tags: ['counter-ad', step, ...(input.sessionId ? [`session:${input.sessionId}`] : [])],
     });
     try {
-      await emit(input, 'context', 'done', { rules: input.rules, requiredLegal: input.requiredLegal, history: input.history });
+      if (counterAdMode() === 'agent') return await produceWithAgent(input, trace);
+
+      await emit(input, 'context', 'done', { rules: input.rules, requiredLegal: input.requiredLegal, history: input.history, mode: 'pipeline' });
 
       await emit(input, 'strategy', 'running');
       const s = await runStrategy(input, trace('strategy'));
@@ -86,6 +93,38 @@ const produce = createStep({
     }
   },
 });
+
+/**
+ * V8 agent mode: the riposte agent does strategy, writing, checks, critic and voice itself
+ * (reported as agent events); the result is then reported as the V4 steps, so the counter-ad
+ * row and the approval flow stay the same. Costs come with the agent events (none here).
+ */
+async function produceWithAgent(input: CounterAdInput, trace: (step: string) => { metadata: Record<string, unknown>; tags: string[] }) {
+  const subject = { type: 'counter_ad', id: input.counterAdId, attempt: input.attempt };
+  const run = new AgentRun({ agent: 'riposte', sessionId: input.sessionId, subject });
+  await emit(input, 'context', 'done', { rules: input.rules, requiredLegal: input.requiredLegal, history: input.history, mode: 'agent', runId: run.id });
+  const r = await runRiposteAgent(input, {
+    run,
+    criticRun: () => new AgentRun({ agent: 'critic', sessionId: input.sessionId, parentRunId: run.id, subject }),
+    trace: trace('riposte'),
+    produceSpot: true,
+    keyPrefix: `counter-ads/${input.counterAdId}/${input.attempt}`,
+  });
+  await emit(input, 'strategy', 'done', { ...r.strategy, mediaPlan: r.mediaPlan, stats: r.stats });
+  await emit(input, 'copy', 'done', { n: Math.max(1, r.stats.criticCalls), ssml: r.ssml, voiceDirections: r.voiceDirections });
+  if (r.critic) {
+    await emit(input, 'critic', 'done', {
+      n: r.stats.criticCalls,
+      pass: r.critic.pass,
+      checks: r.critic.checks,
+      judgement: r.critic.judgement,
+      average: r.critic.average,
+      notes: r.critic.notes,
+    });
+  }
+  await emit(input, 'voice', 'done', { spot: r.spot });
+  return { ssml: r.ssml, spot: r.spot! };
+}
 
 const approval = createStep({
   id: 'approval',

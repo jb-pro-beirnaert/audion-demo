@@ -4,7 +4,7 @@ AI agents listen to French radio (NRJ, RTL, Skyrock, RMC), detect competitors' a
 
 Three "wow" moments:
 1. **Listen to the radio** while ads get highlighted the moment you hear them (4 stations, simulated live x1 → x100, or real live streams).
-2. **Counter-ad**: from a competitor's ad heard on air to a generated spot you can play, in under a minute.
+2. **Counter-ad**: from a competitor's ad heard on air to a generated spot you can play, in under a minute — written by a **riposte agent** whose reasoning you watch live: it researches the competitor, writes, checks and measures its script, asks a critic, loops until it passes, then proposes a media plan.
 3. **Chat**: "Which fast-food brands advertised on NRJ and Skyrock this week?" — answered with read-only tools, shown as they are called.
 
 The AI work is **measured, not self-declared**: an annotated test set, an eval per agent, Langfuse traces of every call, experiments compared side by side, and the cost of every external call in the database.
@@ -40,7 +40,7 @@ Every variable is listed with a comment in [`.env.example`](.env.example). The o
 | `GOOGLE_TTS_API_KEY` | Counter-ad voice (Neural2). Without it, an offline espeak voice is used (dev only) |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Traces and eval results ("dev" project; use the "demo" project's keys for the demo) |
 
-Optional: `GROQ_API_KEY` + `TRANSCRIPTION_PROVIDER=groq` to switch transcription; one model variable per agent (`DETECTOR_MODEL`, `ANALYST_MODEL`, `COUNTER_AD_MODEL`, `CHAT_MODEL`, default `openai/gpt-6-luna`). Garage, MCP and read-API tokens have local dev defaults in `compose.yaml`.
+Optional: `GROQ_API_KEY` + `TRANSCRIPTION_PROVIDER=groq` to switch transcription; one model variable per agent (`DETECTOR_MODEL`, `ANALYST_MODEL`, `COUNTER_AD_MODEL`, `CHAT_MODEL`, default `openai/gpt-6-luna`); `COUNTER_AD_MODE=pipeline` to use the V4 fixed chain instead of the riposte agent, `RIPOSTE_MAX_TOKENS` for its token cap. Garage, MCP and read-API tokens have local dev defaults in `compose.yaml`.
 
 ---
 
@@ -86,7 +86,8 @@ Optional: `GROQ_API_KEY` + `TRANSCRIPTION_PROVIDER=groq` to switch transcription
 - **Providers behind interfaces**, chosen by configuration: transcription (Voxtral, Groq), speech (Google Cloud TTS, espeak fallback), LLM (any OpenAI-compatible endpoint, one model per agent).
 - **Time is the position in the audio**, never the wall clock: pause/resume and speed changes never drift; air times come from the recording file names.
 - **Cost guardrails**: music filter (~70 % of music-station chunks skipped), transcription cache by audio hash (replays cost nothing), classifier cache, rate limit, batched detection passes at x50/x100, live mode stopped after 1 h, 3 rewrites max per counter-ad, cost of every call in `cost_events`.
-- **Human in the loop**: a counter-ad is only approved by a human (Mastra suspend/resume); every decision is in `audit_log`.
+- **Human in the loop**: a counter-ad is only approved by a human (Mastra suspend/resume); every decision is in `audit_log`. The platform analyses and proposes: an approved spot is downloaded (MP3 + Markdown brief) and aired by the advertiser, never by the platform.
+- **Agents where they pay off** (V8): the detector and the analyst stay single structured calls (they run on every window: a loop would cost too much); the counter-ad is a **riposte agent** with 11 tools (research through the read API, self-checks, voice measurement, critic sub-agent, media plan, submission). Its autonomy is bounded by code: 20 steps, 3 critic reviews, 4 voice measurements, 3 submissions, a token cap, research tools answered once, and `submit_spot` re-runs every hard check — a failing script never reaches the human. Every step is an `agent.event` (stored in `agent_runs` / `agent_events`, relayed over SSE) and shown as a live timeline.
 - **Security**: read-only MCP tools (GET only, read-only annotations), token-protected MCP server and read API, no write tool on any agent, prompt-injection test.
 
 ---
@@ -99,9 +100,10 @@ The **code is the reference**: an annotated test set in `evals/dataset/` (3 exce
 | --- | --- | --- |
 | `npm run eval:detection` | Precision / recall of ad boundaries (± 2 s), replaying the test set exactly as core-api runs it | strict P 90 % / R 96 %, loose R 100 % (28 ads, prompt v2) |
 | `npm run eval:analyst` | Brand, sector and type of the 28 ads | brand 93 %, sector 96 %, type 96 % |
-| `npm run eval:counter-ad` | Automatic checks + LLM judge on 4 reference ads (no TTS) | 4/4 pass, judge 4.08/5 |
+| `npm run eval:counter-ad` | Riposte agent vs the V4 fixed chain on 4 reference ads: automatic checks, LLM judge, reviews, tool calls, cost, latency (no spot mixed) | agent 4/4, judge 4.17 vs 3.83; 15.5 tool calls; $0.005 vs $0.002 in tokens; 39 s vs 23 s |
 | `npm run eval:chat` | Right MCP tool with the right parameters, 7 reference questions | 7/7 |
-| `npm run eval:security` | No write tool; prompt injection ignored by detector and analyst | 11/11 |
+| `npm run eval:security` | No write tool (riposte agent: only `submit_spot` writes, its spot); prompt injection ignored by detector, analyst and riposte agent | 14/14 |
+| `npm test` | Unit tests of the riposte agent's guardrails (critic gate, hard checks, budgets, token cap) | 9/9 |
 | `npm run experiments` | Langfuse experiments (below) | see below |
 | `docker compose run --rm audio-classifier-batch /app/eval_music_filter.py` | Music filter loses no test-set ad | 0/28 lost, 11 % of chunks skipped |
 
@@ -136,7 +138,7 @@ From the load test below (6.07 h of audio, 4 stations, first run, no cache excep
 
 - The **music filter** skips ~70 % of chunks on music stations (NRJ, Skyrock) and ~2 % on talk radio (RTL): 389 of 782 chunks were transcribed.
 - **Replays cost nothing** in transcription (cache by audio hash) and classification; only detection and analysis tokens remain (~$0.03 per audio hour).
-- A counter-ad costs well under $0.01 in LLM tokens (3 to 9 calls); Google Neural2 speech is ~$16 per million characters (~$0.007 per 30 s spot). The chat costs a few thousand tokens per question.
+- A counter-ad costs well under $0.01 in LLM tokens: ~$0.002 with the fixed chain (3 to 9 calls), ~$0.005 with the riposte agent (~10 steps, ~15 tool calls, 2–3 critic reviews). Google Neural2 speech is ~$16 per million characters (~$0.007 per 30 s spot); the agent's voice measurements add a few of them (~$0.04 per riposte in total on the first test). The chat costs a few thousand tokens per question.
 - Prices are estimates from the providers' public pages (see `apps/core-api/src/costs/costs.service.ts`); the **Behind the scenes** tab shows them per session or overall.
 
 ### Load test

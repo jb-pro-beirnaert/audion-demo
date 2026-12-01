@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { AgentRunWithEvents } from '../api'
 import { api, ssmlToText, type Ad, type CounterAd, type FictionalBrand } from '../api'
 import { useI18n } from '../i18n'
+import { latestDraft } from '../agentRuns'
+import { AgentTimeline } from './AgentTimeline'
 
 const STEPS = ['context', 'strategy', 'copy', 'critic', 'voice', 'approval'] as const
 
 /**
- * Counter-ad (specs/v4): from a competitor ad to a playable spot, approved by a human.
- * Steps are shown live (counter_ad.step over SSE bumps `version`, the panel refetches).
+ * Counter-ad (specs/v4, v8): from a competitor ad to a playable spot, approved by a human.
+ * Agent mode (V8): the riposte agent's reasoning on the left, live; its result on the right.
+ * Steps are shown live (counter_ad.step and agent.event over SSE bump `version`, the panel refetches).
  */
 export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>; onClose: () => void }) {
   const { t, sector: sectorName } = useI18n()
@@ -21,6 +25,8 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
   const [voice, setVoice] = useState({ speakingRate: 1.05, pitch: 0 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [draft, setDraft] = useState<{ text: string; n: number } | null>(null)
+  const onRuns = useCallback((runs: AgentRunWithEvents[]) => setDraft(latestDraft(runs)), [])
 
   useEffect(() => {
     api.fictionalBrands().then((b) => {
@@ -70,7 +76,7 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
 
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label={t.counterAd}>
-      <div className="modal-body card stack">
+      <div className={`modal-body card stack ${ca?.mode === 'agent' ? 'wide' : ''}`}>
         <div className="card-title">
           <h3>
             {t.counterAd} · <span className="muted">{t.against}</span> {ad.brand?.name ?? t.ad}
@@ -120,18 +126,38 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
             </button>
           </div>
         ) : (
-          <div className="stack">
-            <ol className="ca-steps">
-              {STEPS.map((s) => (
-                <li key={s} className={stepState(s)}>
-                  {t[`step_${s}`]}
-                </li>
-              ))}
-            </ol>
-            <p className="muted">
-              {ca.brand.name} · {t[`goal_${ca.goal}`]} · {ca.format} s · {t.attempt} {ca.attempt}
-              {ca.rewrites > 0 ? ` · ${ca.rewrites} ${t.rewrites}` : ''} · <strong>{t[`ca_${ca.status}`]}</strong>
+          <div className={ca.mode === 'agent' ? 'ca-layout' : 'stack'}>
+            {ca.mode === 'agent' && <AgentTimeline counterAdId={ca.id} attempt={ca.attempt} version={caVersion} onRuns={onRuns} />}
+          <div className="stack ca-result">
+            {ca.mode === 'pipeline' && (
+              <ol className="ca-steps">
+                {STEPS.map((s) => (
+                  <li key={s} className={stepState(s)}>
+                    {t[`step_${s}`]}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="ca-status">
+              <span className={`pill ca-${ca.status}`}>{t[`ca_${ca.status}`]}</span>
+              <span className="muted">
+                {ca.brand.name} · {t[`goal_${ca.goal}`]} · {ca.format} s{ca.attempt > 1 ? ` · ${t.attempt} ${ca.attempt}` : ''}
+                {ca.mode === 'pipeline' && ca.rewrites > 0 ? ` · ${ca.rewrites} ${t.rewrites}` : ''}
+              </span>
             </p>
+            {ca.status === 'running' && !ca.ssml && ca.mode === 'agent' &&
+              (draft ? (
+                <section className="ca-draft">
+                  <h4>
+                    {t.draft} {draft.n} <span className="muted small">· {t.draftHint}</span>
+                  </h4>
+                  <p key={draft.n} className="script" lang="fr">
+                    {draft.text}
+                  </p>
+                </section>
+              ) : (
+                <p className="muted">{t.agentResultSoon}</p>
+              ))}
             {ca.error && <p className="error">{ca.error}</p>}
 
             {ca.angle && (
@@ -202,6 +228,17 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
                   {t.spotTitle} · {ca.durationS?.toFixed(1)} s{ca.voice?.provider ? ` · ${ca.voice.provider}` : ''}
                 </h4>
                 <audio key={ca.spotUrl} controls src={ca.spotUrl} />
+                {ca.status === 'approved' && (
+                  <div className="ca-export">
+                    <a className="button primary" href={api.spotDownloadUrl(ca.id)} download>
+                      ⤓ {t.downloadSpot}
+                    </a>
+                    <a className="button" href={api.briefDownloadUrl(ca.id)} download>
+                      ⤓ {t.downloadBrief}
+                    </a>
+                    <span className="muted small">{t.exportHint}</span>
+                  </div>
+                )}
                 <div className="row">
                   <label className="field">
                     <span>
@@ -221,7 +258,18 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
               </section>
             )}
 
-            {ca.airingRecommendation && (
+            {ca.mediaPlan ? (
+              <section>
+                <h4>{t.mediaPlan}</h4>
+                <p lang="fr">
+                  {ca.mediaPlan.stations.map((s) => s.toUpperCase()).join(', ')}
+                  {ca.mediaPlan.slots.length ? ` · ${ca.mediaPlan.slots.join(', ')}` : ''} · {ca.mediaPlan.airingsPerDay} {t.airingsPerDay}
+                </p>
+                <p className="muted small" lang="fr">
+                  {ca.mediaPlan.rationale}
+                </p>
+              </section>
+            ) : ca.mode === 'pipeline' && ca.airingRecommendation && (
               <section>
                 <h4>{t.airing}</h4>
                 <p lang="fr">
@@ -268,6 +316,7 @@ export function CounterAdPanel(props: { ad: Ad; version: Record<string, number>;
                 </button>
               )}
             </div>
+          </div>
           </div>
         )}
         {error && <p className="error">{error}</p>}

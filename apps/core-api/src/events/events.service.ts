@@ -14,7 +14,8 @@ export type EventType =
   | 'ad.analyzed'
   | 'alert.new_brand'
   | 'counter_ad.step'
-  | 'counter_ad.ready';
+  | 'counter_ad.ready'
+  | 'agent.event';
 
 export type AppEvent = { type: EventType; sessionId: string; data: unknown };
 

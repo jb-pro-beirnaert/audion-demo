@@ -3,6 +3,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
+import { AgentRunsService } from '../agent-runs/agent-runs.service.js';
 import { AnalysisService } from '../analysis/analysis.service.js';
 import { continuity } from '../chunks/continuity.js';
 import { CostsService } from '../costs/costs.service.js';
@@ -42,6 +43,7 @@ export class DetectionService {
     private readonly config: ConfigService,
     private readonly events: EventsService,
     private readonly analysis: AnalysisService,
+    private readonly agentRuns: AgentRunsService,
     @InjectQueue(DETECTION_TICK_QUEUE) private readonly ticks: Queue<DetectionTickJob>,
     @InjectQueue(FINGERPRINT_QUEUE) private readonly fingerprints: Queue<FingerprintJob>,
   ) {}
@@ -232,6 +234,20 @@ export class DetectionService {
       this.logger.warn(`Ignoring callback of stale pass ${cb.passId}`);
       return;
     }
+    void this.agentRuns.recordCompleted({
+      agent: 'detector',
+      sessionId: cb.sessionId,
+      subject: { type: 'detection', id: cb.passId },
+      label: cb.result
+        ? cb.result.ads.length
+          ? `${cb.result.ads.length} pub${cb.result.ads.length > 1 ? 's' : ''} repérée${cb.result.ads.length > 1 ? 's' : ''} sur ${cb.station.toUpperCase()}`
+          : `Rien à signaler sur ${cb.station.toUpperCase()}`
+        : `Passe échouée sur ${cb.station.toUpperCase()}`,
+      data: { station: cb.station, ads: cb.result?.ads.length ?? 0 },
+      usage: cb.result?.usage,
+      traceId: cb.result?.traceId,
+      failed: !cb.result,
+    });
     if (cb.result) {
       await this.applyResult(cb, cb.result);
       await this.releasePass(cb.sessionId, cb.station, cb.passId);

@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { FINGERPRINT_QUEUE, type FingerprintJob } from '../queue/queues.js';
 import { ConfigService } from '@nestjs/config';
+import { AgentRunsService } from '../agent-runs/agent-runs.service.js';
 import { CostsService } from '../costs/costs.service.js';
 import { EventsService } from '../events/events.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -49,6 +50,7 @@ export class AnalysisService {
     private readonly config: ConfigService,
     private readonly events: EventsService,
     private readonly costs: CostsService,
+    private readonly agentRuns: AgentRunsService,
     @InjectQueue(FINGERPRINT_QUEUE) private readonly fingerprints: Queue<FingerprintJob>,
   ) {}
 
@@ -165,6 +167,15 @@ export class AnalysisService {
       cb.result.usage.latencyMs,
     );
     this.events.emit('ad.analyzed', ad.sessionId, updated);
+    void this.agentRuns.recordCompleted({
+      agent: 'analyst',
+      sessionId: ad.sessionId,
+      subject: { type: 'ad', id: ad.id },
+      label: `${brand.name} · ${a.sector}`,
+      data: { station: ad.station, brand: brand.name, sector: a.sector, newBrand: isNew },
+      usage: cb.result.usage,
+      traceId: cb.result.traceId,
+    });
     // V7: fingerprint the spot, so its next airings are recognised without AI.
     if (updated.type === 'spot') {
       await this.fingerprints.add('spot', { adId: ad.id }, { jobId: `spot-${ad.id}`, removeOnComplete: true, removeOnFail: 100 });

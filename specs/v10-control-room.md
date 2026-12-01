@@ -14,6 +14,9 @@ See **every agent of the platform working at once**, and understand what each on
 ### Agent cards
 - A side column explains each agent: model, tools, guardrails, and why the detector and the analyst are single calls (volume and cost) while the riposte and watch agents loop.
 
+### Riposte from the chat
+- The chat can start a riposte ("Prépare une riposte à la dernière pub Carrefour"): a dedicated chat tool calls core-api (not the MCP server, which stays read-only); core-api starts the riposte agent (`trigger = chat`, persona brand by default); the spot waits for human approval like any other. The chat shows a link to the riposte.
+
 ### Replay
 - A finished session's `agent_events` can be replayed at ×1 / ×5 / ×20.
 
@@ -22,7 +25,7 @@ See **every agent of the platform working at once**, and understand what each on
 - [ ] A finished session can be replayed from its stored events.
 
 ## Open questions
-- [ ] Chat starting a riposte ("Prépare une riposte à la dernière pub Carrefour"): a write action while the MCP server is read-only (overview § 8); would go through core-api with human approval. In or out?
-- [ ] Analyst escalation (low confidence → an agent with tools: known brands, similar ads, fingerprints). In or out?
+- [x] Chat starting a riposte → **in** (Jean-Bryce): through core-api, never through the read-only MCP server; the spot still waits for human approval.
+- [x] Analyst escalation → **out** of V10 (Jean-Bryce).
 
 ## Decisions taken during V10

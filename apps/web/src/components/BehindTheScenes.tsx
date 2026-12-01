@@ -127,6 +127,37 @@ export function BehindTheScenes(props: { sessionId: string; version: number; con
               {t.evalChat}: {pct(chat?.right_tool_rate)}
             </li>
           </ul>
+          {ca?.pipeline_pass_rate !== undefined && (
+            <>
+              <h4>{t.agentVsPipeline}</h4>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th />
+                    <th className="num">{t.passRate}</th>
+                    <th className="num">{t.judge}</th>
+                    <th className="num">{t.agentCritic}</th>
+                    <th className="num">{t.agentToolsShort}</th>
+                    <th className="num">{t.latency}</th>
+                    <th className="num">{t.costPerRun}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(['', 'pipeline_'] as const).map((p) => (
+                    <tr key={p}>
+                      <td>{p ? t.modePipeline : t.modeAgent}</td>
+                      <td className="num">{pct(ca[`${p}pass_rate`])}</td>
+                      <td className="num">{ca[`${p}judge_average`]?.toFixed(2) ?? '—'}</td>
+                      <td className="num">{ca[`${p}critic_reviews_average`]?.toFixed(1) ?? '—'}</td>
+                      <td className="num">{ca[`${p}tool_calls_average`]?.toFixed(1) ?? '—'}</td>
+                      <td className="num">{ca[`${p}latency_s_average`] !== undefined ? `${ca[`${p}latency_s_average`]!.toFixed(0)} s` : '—'}</td>
+                      <td className="num">{usd(ca[`${p}cost_usd_average`], 4)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
           {experiments && (
             <>
               <h4>{t.experiments}</h4>

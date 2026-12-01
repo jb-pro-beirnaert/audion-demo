@@ -41,6 +41,17 @@ export const counterAdInputSchema = z.object({
   /** Legal notice that must be read, in French, or null. */
   requiredLegal: z.string().nullable(),
   voice: z.object({ speakingRate: z.number(), pitch: z.number() }),
+  /** V8: the competitor ad's id (read tools). */
+  adId: z.string().optional(),
+  /** V8: the competitor's airings by station and busiest hours (media plan tool). */
+  airing: z
+    .object({
+      airings: z.number(),
+      stations: z.array(z.object({ station: z.string(), count: z.number() })),
+      slots: z.array(z.object({ slot: z.string(), count: z.number() })),
+      rationale: z.string(),
+    })
+    .optional(),
 });
 export type CounterAdInput = z.infer<typeof counterAdInputSchema>;
 
@@ -91,3 +102,12 @@ export const spotSchema = z.object({
   cached: z.boolean(),
 });
 export type Spot = z.infer<typeof spotSchema>;
+
+/** V8: media plan proposed by the riposte agent (French free text). */
+export const mediaPlanSchema = z.object({
+  stations: z.array(z.string()).min(1).describe('station ids, e.g. nrj'),
+  slots: z.array(z.string()).describe('time slots, e.g. "11h–12h"'),
+  airingsPerDay: z.number().int().min(1).max(30),
+  rationale: z.string().describe('why, in French, one or two sentences'),
+});
+export type MediaPlan = z.infer<typeof mediaPlanSchema>;

@@ -231,6 +231,9 @@ services:
       SPEECH_PROVIDER: ${SPEECH_PROVIDER:-auto}
       MCP_URL: http://mcp-server:8090/mcp
       MCP_TOKEN: ${MCP_TOKEN:-0cc604f45a588ddb0499ffb82275400432dd1dfbc91aecc9}
+      # V8: the riposte agent's research tools read core-api's read API (read-only, token-protected).
+      READ_API_TOKEN: ${READ_API_TOKEN:-9e385c4510d4001934126e522f8a8fac38dbe35102072551}
+      COUNTER_AD_MODE: ${COUNTER_AD_MODE:-agent}
       # File events from macOS bind mounts are unreliable: poll for hot reload.
       CHOKIDAR_USEPOLLING: "true"
     ports:
