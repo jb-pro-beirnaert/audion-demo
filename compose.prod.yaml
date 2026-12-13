@@ -210,6 +210,9 @@ services:
     environment:
       PORT: "8080"
       CORE_API_URL: http://core-api:8080
+      # Basic Auth on the whole demo; both empty = open demo.
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
     depends_on:
       - core-api
     restart: unless-stopped

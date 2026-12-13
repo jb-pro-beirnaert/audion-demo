@@ -2,6 +2,8 @@
 server {
   listen ${PORT};
   root /usr/share/nginx/html;
+  # Basic Auth when BASIC_AUTH_USER / BASIC_AUTH_PASSWORD are set (written by 15-basic-auth.sh).
+  include /etc/nginx/basic-auth.conf;
 
   location /api/ {
     proxy_pass ${CORE_API_URL}/;
