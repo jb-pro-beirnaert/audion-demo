@@ -1,4 +1,4 @@
-# Production image of the agents (Mastra server, V7 Cloud Run): `mastra build` output,
+# Production image of the agents (Mastra server, compose.prod.yaml): `mastra build` output,
 # ffmpeg for the counter-ad spots. espeak-ng is not installed: Google TTS only online.
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

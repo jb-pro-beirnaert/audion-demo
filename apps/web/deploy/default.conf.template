@@ -1,4 +1,4 @@
-# Rendered by the nginx image at start (envsubst): PORT and CORE_API_URL come from Cloud Run.
+# Rendered by the nginx image at start (envsubst): PORT and CORE_API_URL come from compose.prod.yaml.
 server {
   listen ${PORT};
   root /usr/share/nginx/html;

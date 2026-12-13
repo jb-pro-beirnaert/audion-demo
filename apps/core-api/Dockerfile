@@ -1,4 +1,4 @@
-# Production image of core-api (V7, Cloud Run). The same image runs the API
+# Production image of core-api (compose.prod.yaml). The same image runs the API
 # (node dist/main.js) and the BullMQ worker (node dist/worker.js).
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
@@ -21,5 +21,5 @@ COPY prisma ./prisma
 COPY prisma7.config.ts ./
 EXPOSE 8080
 ENV PORT=8080
-# Migrations run as a separate Cloud Run job: npx prisma migrate deploy
+# compose.prod.yaml runs the migrations before starting the API (prisma migrate deploy).
 CMD ["node", "dist/main.js"]

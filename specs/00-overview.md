@@ -201,7 +201,7 @@ SSE events: `demo.state`, `chunk.ready`, `transcript.words`, `ad.opened`, `ad.cl
 
 **Cost guardrails**: live mode stops after 1 h; 3 rewrites max per counter-ad; Google Cloud budget alert at €5; spending cap on every API account; transcription cache.
 
-**Session reset**: stop Ingest and drain queues; delete the session's data in the database and in Garage; delete the Langfuse traces (API, batches of 1,000). Kept: radio recordings (`recordings` bucket), transcription cache, fictional brands, audit log.
+**Session reset**: stop Ingest and drain queues; delete the session's data in the database and in Garage; delete the Langfuse traces (API, batches of 1,000). Kept: radio recordings (`recordings` bucket), transcription cache, fictional brands, audit log. Spot fingerprints learnt from the session's ads are deleted; a reset of every session also deletes all fingerprints and station jingles (V10).
 
 ---
 

@@ -40,8 +40,8 @@ type Fp = { fingerprint: number[]; durationS: number };
 @Injectable()
 export class FingerprintService {
   private readonly logger = new Logger(FingerprintService.name);
-  private spots?: { at: number; list: { id: string; brandId: string; sourceAdId: string | null; durationMs: number; fp: number[] }[] };
-  private jingles = new Map<string, { at: number; list: { kind: string; fp: number[] }[] }>();
+  private spots?: { at: number; count: number; list: { id: string; brandId: string; sourceAdId: string | null; durationMs: number; fp: number[] }[] };
+  private jingles = new Map<string, { at: number; count: number; list: { kind: string; fp: number[] }[] }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -189,19 +189,22 @@ export class FingerprintService {
     }
   }
 
+  /** Cached, but reloaded as soon as the count changes: a reset (in the API) deletes them. */
   private async knownSpots() {
-    if (!this.spots || Date.now() - this.spots.at > CACHE_TTL_MS) {
+    const count = await this.prisma.adFingerprint.count();
+    if (!this.spots || this.spots.count !== count || Date.now() - this.spots.at > CACHE_TTL_MS) {
       const list = await this.prisma.adFingerprint.findMany();
-      this.spots = { at: Date.now(), list: list.map((f) => ({ id: f.id, brandId: f.brandId, sourceAdId: f.sourceAdId, durationMs: f.durationMs, fp: f.fingerprint })) };
+      this.spots = { at: Date.now(), count: list.length, list: list.map((f) => ({ id: f.id, brandId: f.brandId, sourceAdId: f.sourceAdId, durationMs: f.durationMs, fp: f.fingerprint })) };
     }
     return this.spots.list;
   }
 
   private async confirmedJingles(station: string) {
+    const count = await this.prisma.stationJingle.count({ where: { station, confirmed: true } });
     const cached = this.jingles.get(station);
-    if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.list;
+    if (cached && cached.count === count && Date.now() - cached.at < CACHE_TTL_MS) return cached.list;
     const list = (await this.prisma.stationJingle.findMany({ where: { station, confirmed: true } })).map((j) => ({ kind: j.kind, fp: j.fingerprint }));
-    this.jingles.set(station, { at: Date.now(), list });
+    this.jingles.set(station, { at: Date.now(), count: list.length, list });
     return list;
   }
 
@@ -271,7 +274,8 @@ export class FingerprintService {
     });
     if (existing) return;
     const source = spot.sourceAdId ? await this.prisma.ad.findUnique({ where: { id: spot.sourceAdId } }) : null;
-    // A reset deletes the source ad but keeps the fingerprint: the brand still knows the sector.
+    // Deleting a session deletes the fingerprints learnt from its ads; a source ad can still be
+    // missing in a race with a reset: the brand still knows the sector.
     const brand = source?.sector ? null : await this.prisma.brand.findUnique({ where: { id: spot.brandId }, select: { sector: true } });
     const st = await this.prisma.sessionStation.findUnique({
       where: { sessionId_station: { sessionId: chunk.sessionId, station: chunk.station } },
@@ -302,7 +306,8 @@ export class FingerprintService {
       },
       include: { brand: true },
     });
-    await this.prisma.adFingerprint.update({ where: { id: spot.id }, data: { matches: { increment: 1 } } });
+    // updateMany: the fingerprint may have been deleted by a reset meanwhile.
+    await this.prisma.adFingerprint.updateMany({ where: { id: spot.id }, data: { matches: { increment: 1 } } });
     this.events.emit('ad.closed', chunk.sessionId, ad);
     this.events.emit('ad.analyzed', chunk.sessionId, ad);
     void this.watch.consider(ad.id);

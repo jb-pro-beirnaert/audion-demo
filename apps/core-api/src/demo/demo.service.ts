@@ -230,8 +230,9 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
   /**
    * Reset (specs/00-overview.md § 8, specs/v6): stop Ingest, drain the queues, delete the
    * sessions' data in the database, their files in Garage (chunks, uploads, counter-ad spots)
-   * and their Langfuse traces. Kept: recordings, transcription cache, brands (fictional ones
-   * included) and the audit log. `all` resets every session.
+   * and their Langfuse traces, and the spot fingerprints learnt from their ads. Kept: recordings,
+   * transcription cache, brands (fictional ones included) and the audit log. `all` resets every
+   * session and also forgets every fingerprint and station jingle.
    */
   async reset(opts: { sessionId?: string; all?: boolean } = {}) {
     const started = Date.now();
@@ -259,12 +260,20 @@ export class DemoService implements OnApplicationBootstrap, OnModuleDestroy {
       .deleteSessionTraces(sessions.map((x) => ({ id: x.id, from: x.createdAt })))
       .catch((err: Error) => (this.logger.warn(`Langfuse traces not deleted: ${err.message}`), 0));
     // Cascades: chunks, words, detector state, ads, counter-ads, cost events. Audio cues have no
-    // relation (V7). Spot fingerprints and station jingles are kept, like the brands.
+    // relation (V7). Spot fingerprints go with the ads they were learnt from (their analysis is
+    // copied from that ad: kept, a replay would recognise spots with an empty analysis and leave
+    // holes in the detector's transcript). Resetting everything also forgets the station jingles.
     await this.prisma.audioCue.deleteMany({ where: { sessionId: { in: ids } } });
+    const fingerprints = opts.all
+      ? await this.prisma.adFingerprint.deleteMany({})
+      : await this.prisma.adFingerprint.deleteMany({
+          where: { sourceAdId: { in: (await this.prisma.ad.findMany({ where: { sessionId: { in: ids } }, select: { id: true } })).map((a) => a.id) } },
+        });
+    const jingles = opts.all ? await this.prisma.stationJingle.deleteMany({}) : { count: 0 };
     await this.prisma.demoSession.deleteMany({ where: { id: { in: ids } } });
     for (const id of ids) this.events.emit('demo.state', id, { reset: true });
     this.logger.log(
-      `Reset ${ids.length} session(s) in ${Date.now() - started} ms: ${garageObjects} Garage objects, ${langfuseTraces} Langfuse traces`,
+      `Reset ${ids.length} session(s) in ${Date.now() - started} ms: ${garageObjects} Garage objects, ${langfuseTraces} Langfuse traces, ${fingerprints.count} spot fingerprints, ${jingles.count} jingles`,
     );
     return { reset: ids, garageObjects, langfuseTraces, ms: Date.now() - started };
   }

@@ -1,4 +1,4 @@
-# Production image of the front end (V7, Cloud Run): static build served by nginx, which
+# Production image of the front end (compose.prod.yaml): static build served by nginx, which
 # proxies /api to core-api (CORE_API_URL), SSE included.
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

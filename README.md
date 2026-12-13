@@ -173,9 +173,17 @@ On a first run, x100 is not reached on 4 stations: throughput is bound by the CP
 - **Ad-break jingles**: learnt from the audio around ad breaks and passed to the detector as hints. Implemented and tested, but the recorded NRJ afternoon has no recurring jingle around its breaks, so none is confirmed on this data.
 - **Stream titles** (live): ICY "Artist - Title" metadata marks songs as music and is shown in the transcript.
 
-### Online deployment (prepared, not deployed)
+### Online deployment (VPS, Dokploy)
 
-`infra/cloudrun/deploy.sh` builds the production images (`Dockerfile` in each app) and deploys every service on Cloud Run with scale to zero. Prerequisites to create by hand: Artifact Registry repository, Cloud SQL Postgres, Memorystore Redis, a Serverless VPC connector, a GCS bucket with the recordings and HMAC keys (Garage's S3 code works as is), and a Secret Manager secret `audion-env` holding the online `.env`. Online defaults: `DISABLE_LIVE=true`, `TRANSCRIPTION_CACHE_ONLY=true` (import the `transcription_cache` table from a local run), daily quotas (`DAILY_RUN_QUOTA`, `DAILY_COUNTER_AD_QUOTA`, `DAILY_CHAT_QUOTA`).
+`compose.prod.yaml` runs the whole stack on one machine with the production images (`Dockerfile` in each app): no mounted sources, no published port, migrations applied by core-api at start.
+
+1. Copy the recordings to the VPS (`rsync -a radio/ vps:/srv/audion/radio/`).
+2. In Dokploy, create a **Docker Compose** app on this repository, compose path `compose.prod.yaml`.
+3. In its **Environment** tab, paste the online `.env` with real secrets: `POSTGRES_PASSWORD`, `S3_ACCESS_KEY_ID` (`GK` + 24 hex), `S3_SECRET_ACCESS_KEY` and `GARAGE_RPC_SECRET` (64 hex, `openssl rand -hex 32`), `GARAGE_ADMIN_TOKEN`, `MCP_TOKEN`, `READ_API_TOKEN`, `RADIO_DIR=/srv/audion/radio`, the provider keys (`GOOGLE_TTS_API_KEY` is required: the production agents image has no espeak), and `S3_PUBLIC_ENDPOINT` (step 4). The stack refuses to start when one is missing.
+4. Add two **domains** (HTTPS): `web` port `8080` (the demo) and `garage` port `3900` (audio signed URLs opened by the browser; set `S3_PUBLIC_ENDPOINT` to that URL, e.g. `https://s3.example.com`).
+5. Deploy. Protect the demo domain with Basic Auth (a Traefik `basicauth` middleware on the `web` domain): there is no login in the app and every run costs API calls.
+
+Online guardrails: daily quotas default to 20 runs, 20 counter-ads and 100 chat messages per Paris day in `compose.prod.yaml` (`DAILY_RUN_QUOTA`, `DAILY_COUNTER_AD_QUOTA`, `DAILY_CHAT_QUOTA`; `0` = none); `DISABLE_LIVE=true` hides live radio; `TRANSCRIPTION_CACHE_ONLY=true` never calls the transcription API (import the `transcription_cache` table from a local run). The audio classifier is CPU-heavy: count ~4 vCPU / 8 GB for ×100 with 3 stations, or lower `CLASSIFIER_WORKERS`.
 
 ## Repository layout
 
@@ -187,7 +195,6 @@ apps/ingest            Go ingestion + recordings import
 apps/audio-classifier  Python music/speech classifier (+ music filter eval)
 apps/mcp-server        Read-only MCP server (official SDK)
 infra/garage           Garage config and init
-infra/cloudrun         Cloud Run deploy script (V7, not run)
 evals/dataset          Annotated test set (committed)
 specs/                 Spec: 00-overview.md + one file per version (V0–V10), with the decisions taken
 scripts/               Recorder, load test
